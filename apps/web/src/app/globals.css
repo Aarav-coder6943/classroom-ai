@@ -1,0 +1,221 @@
+@import "tailwindcss";
+
+/* =====================================================================
+   Classroom AI design tokens
+   Dark is the default classroom environment; light is a full paper-like
+   theme, not an inversion. Warm ochre accent = chalk/desk lamp, chosen to
+   read as "school" without sliding into generic-SaaS purple.
+   ===================================================================== */
+
+:root,
+[data-theme="dark"] {
+  --bg: #0e1418;
+  --bg-raised: #131b21;
+  --surface: #17212a;
+  --surface-2: #1d2a34;
+  --line: #26343f;
+  --line-strong: #354754;
+  --text: #e8edef;
+  --text-soft: #aebcc4;
+  --text-mute: #7e8f99;
+  --accent: #d99a4e;
+  --accent-soft: rgba(217, 154, 78, 0.14);
+  --accent-ink: #1a1206;
+  --good: #5aa87c;
+  --bad: #cf6a5d;
+  --warn: #d9b45a;
+  --board-bg: #101a21;
+  --shadow: 0 18px 40px -18px rgba(0, 0, 0, 0.65);
+  --viewport-bg: radial-gradient(120% 90% at 50% 30%, #1b2831 0%, #0e1418 70%);
+}
+
+[data-theme="light"] {
+  --bg: #f4f1ea;
+  --bg-raised: #fbf9f4;
+  --surface: #ffffff;
+  --surface-2: #f0ece2;
+  --line: #e0dacd;
+  --line-strong: #c9c1b1;
+  --text: #1d2429;
+  --text-soft: #4c585f;
+  --text-mute: #74828a;
+  --accent: #a8641c;
+  --accent-soft: rgba(168, 100, 28, 0.1);
+  --accent-ink: #fff8ee;
+  --good: #3f8a5f;
+  --bad: #b3473b;
+  --warn: #9a7a1e;
+  --board-bg: #fffdf7;
+  --shadow: 0 18px 40px -22px rgba(40, 34, 22, 0.35);
+  --viewport-bg: radial-gradient(120% 90% at 50% 30%, #e7e2d6 0%, #f4f1ea 70%);
+}
+
+html,
+body {
+  height: 100%;
+}
+
+body {
+  background: var(--bg);
+  color: var(--text);
+  font-family:
+    ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+
+h1,
+h2,
+h3,
+.display {
+  font-family: ui-serif, Georgia, "Iowan Old Style", "Times New Roman", serif;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+
+/* ---------- structural helpers ---------- */
+
+.panel {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+}
+
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 0.22rem 0.62rem;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--bg-raised);
+  color: var(--text-soft);
+  font-size: 0.78rem;
+  line-height: 1.4;
+  white-space: nowrap;
+}
+
+.chip-accent {
+  border-color: color-mix(in srgb, var(--accent) 45%, transparent);
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  border-radius: 10px;
+  padding: 0.55rem 1rem;
+  font-size: 0.9rem;
+  font-weight: 600;
+  border: 1px solid var(--line-strong);
+  background: var(--surface-2);
+  color: var(--text);
+  cursor: pointer;
+  transition:
+    background 0.15s ease,
+    border-color 0.15s ease,
+    transform 0.1s ease;
+}
+
+.btn:hover {
+  background: var(--surface);
+  border-color: var(--accent);
+}
+
+.btn:active {
+  transform: translateY(1px);
+}
+
+.btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+  transform: none;
+}
+
+.btn-primary {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--accent-ink);
+}
+
+.btn-primary:hover {
+  background: color-mix(in srgb, var(--accent) 88%, white);
+  border-color: var(--accent);
+}
+
+.btn-danger {
+  background: color-mix(in srgb, var(--bad) 16%, var(--surface));
+  border-color: color-mix(in srgb, var(--bad) 55%, transparent);
+  color: var(--bad);
+}
+
+:where(button, a, input, select, textarea, [tabindex]):focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+/* ---------- inputs ---------- */
+
+.field {
+  width: 100%;
+  background: var(--bg-raised);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  color: var(--text);
+  padding: 0.55rem 0.75rem;
+  font-size: 0.92rem;
+}
+
+.field:focus {
+  border-color: var(--accent);
+  outline: none;
+}
+
+.label {
+  display: block;
+  font-size: 0.78rem;
+  color: var(--text-mute);
+  margin-bottom: 0.35rem;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+}
+
+/* ---------- misc ---------- */
+
+.mono {
+  font-family: ui-monospace, "Cascadia Mono", "SF Mono", Menlo, monospace;
+}
+
+.scroll-thin {
+  scrollbar-width: thin;
+  scrollbar-color: var(--line-strong) transparent;
+}
+
+@keyframes pulse-ring {
+  0% {
+    box-shadow: 0 0 0 0 color-mix(in srgb, var(--accent) 55%, transparent);
+  }
+  70% {
+    box-shadow: 0 0 0 14px transparent;
+  }
+  100% {
+    box-shadow: 0 0 0 0 transparent;
+  }
+}
+
+.listening {
+  animation: pulse-ring 1.6s ease-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}

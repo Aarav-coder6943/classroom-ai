@@ -1,0 +1,199 @@
+import { getSessionToken } from "./supabase";
+
+const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://127.0.0.1:8000";
+
+export class ApiError extends Error {
+  constructor(
+    public readonly status: number,
+    public readonly code: string,
+    message: string,
+  ) {
+    super(message);
+    this.name = "ApiError";
+  }
+}
+
+async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
+  const token = await getSessionToken();
+  const headers = new Headers(init.headers);
+  if (token) headers.set("Authorization", `Bearer ${token}`);
+  if (init.body && !(init.body instanceof FormData) && !headers.has("Content-Type")) {
+    headers.set("Content-Type", "application/json");
+  }
+
+  let response: Response;
+  try {
+    response = await fetch(`${API_URL}${path}`, { ...init, headers });
+  } catch {
+    throw new ApiError(0, "network", "Cannot reach the Classroom AI backend.");
+  }
+
+  if (!response.ok) {
+    let code = "http_error";
+    let message = `Request failed (${response.status})`;
+    try {
+      const body = (await response.json()) as { detail?: { code?: string; message?: string } | string };
+      if (typeof body.detail === "object" && body.detail) {
+        code = body.detail.code ?? code;
+        message = body.detail.message ?? message;
+      } else if (typeof body.detail === "string") {
+        message = body.detail;
+      }
+    } catch {
+      /* keep defaults */
+    }
+    throw new ApiError(response.status, code, message);
+  }
+  return (await response.json()) as T;
+}
+
+// ---------------------------------------------------------------------------
+// Types
+// ---------------------------------------------------------------------------
+
+export type Health = {
+  status: string;
+  version: string;
+  provider: { name: string; configured: boolean; model_reasoning: string };
+  auth: { configured: boolean; dev_auth_bypass: boolean };
+};
+
+export type AcademicSubject = { code: string; board: string; title: string; description: string };
+
+export type ExamRestrictions = {
+  require_fullscreen: boolean;
+  webcam_monitoring: boolean;
+  allow_copy_paste: boolean;
+  allow_breaks: boolean;
+  break_limit_seconds: number;
+  warn_before_end_seconds: number;
+};
+
+export type ExamSessionPayload = {
+  id: string;
+  title: string;
+  subject_code: string;
+  state: string;
+  duration_seconds: number;
+  restrictions: ExamRestrictions;
+  started_at: string | null;
+  ends_at: string | null;
+  submitted_at: string | null;
+  answers: Record<string, string>;
+  events: { type: string; detail: string; question_ref: string | null; at: string }[];
+  timer?: {
+    remaining_seconds: number;
+    state: string;
+    warning_due: boolean;
+    ends_at: string | null;
+  };
+};
+
+export type ExamReport = {
+  session_id: string;
+  total_awarded: number;
+  total_available: number;
+  results: {
+    question_ref: string;
+    marks_awarded: number;
+    marks_available: number;
+    matched_point_ids: string[];
+    feedback: string;
+  }[];
+  mistake_summaries: string[];
+};
+
+export type PaperUpload = {
+  document_id: string;
+  filename: string;
+  page_count: number;
+  detected: {
+    title: string | null;
+    duration_minutes: number | null;
+    question_refs: string[];
+  };
+  verification_required: boolean;
+  note: string;
+};
+
+// ---------------------------------------------------------------------------
+// API surface
+// ---------------------------------------------------------------------------
+
+export const api = {
+  health: () => request<Health>("/api/health"),
+
+  subjects: () =>
+    request<{ subjects: AcademicSubject[]; enrolled: string[]; note: string }>(
+      "/api/academic/subjects",
+    ),
+  enrol: (subjectCode: string) =>
+    request<{ ok: boolean; enrolled: string[] }>("/api/academic/enrol", {
+      method: "POST",
+      body: JSON.stringify({ subject_code: subjectCode }),
+    }),
+  progress: () =>
+    request<{
+      subjects: AcademicSubject[];
+      mastery: { topic_id: string; score: number }[];
+      mistakes: { id: string; summary: string; diagnosis: string | null; resolved: boolean }[];
+      notes: string[];
+      recommendations: { topic_name: string; reason: string; priority: number }[];
+    }>("/api/academic/progress"),
+
+  uploadPaper: (file: File) => {
+    const form = new FormData();
+    form.append("file", file);
+    return request<PaperUpload>("/api/exam/papers", { method: "POST", body: form });
+  },
+  createExamSession: (payload: {
+    title: string;
+    subject_code: string;
+    duration_seconds: number;
+    restrictions: Partial<ExamRestrictions>;
+    paper_document_id?: string | null;
+  }) =>
+    request<ExamSessionPayload>("/api/exam/sessions", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+  getExamSession: (id: string) => request<ExamSessionPayload>(`/api/exam/sessions/${id}`),
+  startExamSession: (id: string) =>
+    request<{ ok: boolean; state: string; remaining_seconds: number; ends_at: string | null }>(
+      `/api/exam/sessions/${id}/start`,
+      { method: "POST" },
+    ),
+  logExamEvent: (id: string, event: { type: string; detail?: string; question_ref?: string }) =>
+    request<{ ok: boolean }>(`/api/exam/sessions/${id}/events`, {
+      method: "POST",
+      body: JSON.stringify(event),
+    }),
+  saveExamAnswer: (id: string, questionRef: string, text: string) =>
+    request<{ ok: boolean; saved: number }>(`/api/exam/sessions/${id}/answers`, {
+      method: "POST",
+      body: JSON.stringify({ question_ref: questionRef, text }),
+    }),
+  startExamBreak: (id: string) =>
+    request<{ ok: boolean; state: string; remaining_seconds: number }>(
+      `/api/exam/sessions/${id}/break/start`,
+      { method: "POST" },
+    ),
+  endExamBreak: (id: string) =>
+    request<{ ok: boolean; state: string; remaining_seconds: number; break_seconds_used: number }>(
+      `/api/exam/sessions/${id}/break/end`,
+      { method: "POST" },
+    ),
+  submitExam: (id: string, answers: Record<string, string>) =>
+    request<{
+      ok: boolean;
+      state: string;
+      time_expired: boolean;
+      submitted_at: string | null;
+      answers_saved: number;
+      report: ExamReport | null;
+      report_note: string | null;
+    }>(`/api/exam/sessions/${id}/submit`, {
+      method: "POST",
+      body: JSON.stringify({ answers }),
+    }),
+};

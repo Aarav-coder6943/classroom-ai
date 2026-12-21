@@ -2,7 +2,9 @@ import type { NextConfig } from "next";
 import { fileURLToPath } from "node:url";
 import path from "node:path";
 
-const root = path.dirname(fileURLToPath(import.meta.url));
+const here = path.dirname(fileURLToPath(import.meta.url));
+// Workspace root (lockfile + hoisted node_modules) — two levels above apps/web.
+const workspaceRoot = path.resolve(here, "..", "..");
 
 const nextConfig: NextConfig = {
   // Workspace packages are consumed as TypeScript sources; no prebuild step needed.
@@ -12,7 +14,7 @@ const nextConfig: NextConfig = {
     ignoreBuildErrors: false,
   },
   turbopack: {
-    root,
+    root: workspaceRoot,
   },
 };
 

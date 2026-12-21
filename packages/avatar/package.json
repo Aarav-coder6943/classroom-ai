@@ -1,0 +1,14 @@
+{
+  "name": "@classroom/avatar",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "main": "src/index.ts",
+  "types": "src/index.ts",
+  "peerDependencies": {
+    "react": "^19",
+    "three": ">=0.160",
+    "@react-three/fiber": ">=9",
+    "@pixiv/three-vrm": ">=3"
+  }
+}
