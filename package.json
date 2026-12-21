@@ -1,0 +1,23 @@
+{
+  "name": "classroom-ai",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Classroom AI — a cloud-hosted, 24/7 personal AI teaching platform with a persistent 3D teacher, live whiteboard and examination mode.",
+  "license": "MIT",
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ],
+  "scripts": {
+    "dev": "npm run dev --workspace apps/web",
+    "build": "npm run build --workspace apps/web",
+    "typecheck": "tsc -p apps/web/tsconfig.json --noEmit && tsc -p packages/shared/tsconfig.json --noEmit && tsc -p packages/avatar/tsconfig.json --noEmit && tsc -p packages/whiteboard/tsconfig.json --noEmit",
+    "test": "npm run test:web && npm run test:api",
+    "test:web": "vitest run",
+    "test:api": "uv run --directory services/teacher-agent pytest"
+  },
+  "devDependencies": {
+    "typescript": "^5.9.3",
+    "vitest": "^3.2.4"
+  }
+}

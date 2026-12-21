@@ -1,0 +1,17 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "baseUrl": ".",
+    "paths": {
+      "@/*": ["./src/*"],
+      "@classroom/shared": ["../../packages/shared/src"],
+      "@classroom/shared/*": ["../../packages/shared/src/*"],
+      "@classroom/avatar": ["../../packages/avatar/src"],
+      "@classroom/avatar/*": ["../../packages/avatar/src/*"],
+      "@classroom/whiteboard": ["../../packages/whiteboard/src"],
+      "@classroom/whiteboard/*": ["../../packages/whiteboard/src/*"]
+    }
+  },
+  "include": ["next-env.d.ts", "**/*.ts", "**/*.tsx", "../../packages/*/src/**/*.ts"],
+  "exclude": ["node_modules"]
+}

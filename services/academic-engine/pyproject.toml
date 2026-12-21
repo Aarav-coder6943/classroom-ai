@@ -1,0 +1,13 @@
+[project]
+name = "academic-engine"
+version = "0.1.0"
+description = "Classroom AI academic engine: subject specs, topic mastery, mistakes, revision recommendations."
+requires-python = ">=3.11"
+license = { text = "MIT" }
+dependencies = [
+    "pydantic>=2.7",
+]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
