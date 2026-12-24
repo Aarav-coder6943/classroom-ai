@@ -8,6 +8,7 @@ import { api, type Health } from "@/lib/api";
 import { devAuthBypass, supabaseEnabled } from "@/lib/supabase";
 import { useSessionStore } from "@/stores/sessionStore";
 import ThemeToggle from "@/components/ThemeToggle";
+import AuthMenu from "@/components/AuthMenu";
 
 const MODES: { id: RoomMode; name: string; blurb: string }[] = [
   {
@@ -64,7 +65,10 @@ export default function HomePage() {
             available whenever you are.
           </p>
         </div>
-        <ThemeToggle />
+        <div className="flex items-center gap-2">
+          <AuthMenu />
+          <ThemeToggle />
+        </div>
       </header>
 
       {/* connection status — honest about what is and is not configured */}

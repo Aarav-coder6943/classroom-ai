@@ -5,6 +5,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { newTurnId, type ServerEvent } from "@classroom/shared";
 import AvatarStage from "@/components/AvatarStage";
+import AuthGate from "@/components/AuthGate";
+import AuthMenu from "@/components/AuthMenu";
 import ChatPanel, { type ChatActions } from "@/components/ChatPanel";
 import Whiteboard from "@/components/Whiteboard";
 import ThemeToggle from "@/components/ThemeToggle";
@@ -17,6 +19,14 @@ import { useBoardStore } from "@/stores/boardStore";
 import { useAvatarStore } from "@/stores/avatarStore";
 
 export default function ClassroomPage() {
+  return (
+    <AuthGate>
+      <ClassroomRoom />
+    </AuthGate>
+  );
+}
+
+function ClassroomRoom() {
   const router = useRouter();
   const {
     mode,
@@ -304,6 +314,7 @@ export default function ClassroomPage() {
           <span className="chip">
             {context?.topic_name ?? (context?.weak_topics?.length ? `Review: ${context.weak_topics[0]}` : "no topic yet")}
           </span>
+          <AuthMenu />
           <ThemeToggle />
         </div>
       </header>

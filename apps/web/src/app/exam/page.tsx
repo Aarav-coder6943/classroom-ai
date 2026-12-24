@@ -11,6 +11,7 @@ import {
   type PaperUpload,
 } from "@/lib/api";
 import { useSessionStore } from "@/stores/sessionStore";
+import AuthGate from "@/components/AuthGate";
 import ThemeToggle from "@/components/ThemeToggle";
 import { formatDuration, clockLabel } from "@classroom/shared";
 
@@ -629,6 +630,14 @@ function ReportView({ report, timeExpired, onDone }: { report: ExamReport | null
 // ---------------------------------------------------------------------------
 
 export default function ExamPage() {
+  return (
+    <AuthGate>
+      <ExamRoom />
+    </AuthGate>
+  );
+}
+
+function ExamRoom() {
   const [phase, setPhase] = useState<Phase>("setup");
   const [session, setSession] = useState<ExamSessionPayload | null>(null);
   const [report, setReport] = useState<ExamReport | null>(null);

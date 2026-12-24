@@ -1,5 +1,6 @@
 import { createBrowserClient } from "@supabase/ssr";
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { humaniseAuthError } from "./authz";
 
 const url = process.env.NEXT_PUBLIC_SUPABASE_URL ?? "";
 const anonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ?? "";
@@ -43,4 +44,39 @@ export async function getCurrentUser(): Promise<AuthUser | null> {
     return null;
   }
   return devAuthBypass ? { id: "dev-student", email: undefined } : null;
+}
+
+// ---------------------------------------------------------------------------
+// Email + password auth (Supabase Auth)
+// ---------------------------------------------------------------------------
+
+export type AuthOutcome =
+  | { ok: true; needsConfirmation?: boolean }
+  | { ok: false; error: string };
+
+/** Sign in with email + password. */
+export async function signInWithEmail(email: string, password: string): Promise<AuthOutcome> {
+  const supabase = getSupabase();
+  if (!supabase) return { ok: false, error: "Authentication is not configured on this deployment." };
+  const { error } = await supabase.auth.signInWithPassword({ email, password });
+  if (error) return { ok: false, error: humaniseAuthError(error.message) };
+  return { ok: true };
+}
+
+/**
+ * Create an account. Returns `needsConfirmation` when the project requires
+ * email confirmation before the first sign-in (Supabase default).
+ */
+export async function signUpWithEmail(email: string, password: string): Promise<AuthOutcome> {
+  const supabase = getSupabase();
+  if (!supabase) return { ok: false, error: "Authentication is not configured on this deployment." };
+  const { data, error } = await supabase.auth.signUp({ email, password });
+  if (error) return { ok: false, error: humaniseAuthError(error.message) };
+  if (data.session) return { ok: true };
+  return { ok: true, needsConfirmation: true };
+}
+
+export async function signOut(): Promise<void> {
+  const supabase = getSupabase();
+  if (supabase) await supabase.auth.signOut();
 }
