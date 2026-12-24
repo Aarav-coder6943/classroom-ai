@@ -167,7 +167,7 @@ def test_exam_sessions_are_private_between_students(tmp_path) -> None:
     app = create_app(settings)
 
     def token(sub: str) -> str:
-        return jwt.encode({"sub": sub, "role": "authenticated",
+        return jwt.encode({"sub": sub, "role": "authenticated", "aud": "authenticated",
                            "exp": int(time.time()) + 600}, secret, algorithm="HS256")
 
     with TestClient(app) as client:

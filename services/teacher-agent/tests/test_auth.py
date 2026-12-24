@@ -22,7 +22,7 @@ def test_valid_hs256_token_accepted() -> None:
     settings = _settings(supabase_jwt_secret="test-secret")
     token = jwt.encode(
         {"sub": "student-1", "role": "authenticated", "email": "s@x.dev",
-         "exp": int(time.time()) + 600},
+         "aud": "authenticated", "exp": int(time.time()) + 600},
         "test-secret",
         algorithm="HS256",
     )
@@ -33,6 +33,19 @@ def test_valid_hs256_token_accepted() -> None:
 def test_wrong_secret_rejected() -> None:
     settings = _settings(supabase_jwt_secret="test-secret")
     token = jwt.encode({"sub": "x", "exp": int(time.time()) + 600}, "other", algorithm="HS256")
+    with pytest.raises(AuthError) as exc:
+        authenticate(token, settings)
+    assert exc.value.code == "invalid_token"
+
+
+def test_wrong_audience_rejected() -> None:
+    """Supabase tokens must carry aud=authenticated; anything else fails."""
+    settings = _settings(supabase_jwt_secret="test-secret")
+    token = jwt.encode(
+        {"sub": "x", "aud": "someone-else", "exp": int(time.time()) + 600},
+        "test-secret",
+        algorithm="HS256",
+    )
     with pytest.raises(AuthError) as exc:
         authenticate(token, settings)
     assert exc.value.code == "invalid_token"

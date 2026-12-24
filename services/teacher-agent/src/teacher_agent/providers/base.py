@@ -24,6 +24,10 @@ class ToolCall:
     id: str
     name: str
     arguments: dict[str, Any]
+    # Gemini thinking models reject replayed function calls that lost their
+    # thought signature; other providers never set it. Carried verbatim from
+    # the response part back into the next request's payload.
+    thought_signature: str | None = None
 
 
 @dataclass

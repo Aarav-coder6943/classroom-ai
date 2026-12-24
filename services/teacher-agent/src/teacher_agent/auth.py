@@ -31,12 +31,18 @@ class Identity:
     dev: bool = False
 
 
+# Supabase issues access tokens with aud="authenticated"; PyJWT rejects any
+# token that carries an `aud` claim when no expected audience is supplied.
+SUPABASE_AUDIENCE = "authenticated"
+
+
 def _verify_with_secret(token: str, secret: str) -> Identity:
     try:
         claims = jwt.decode(
             token,
             secret,
             algorithms=["HS256"],
+            audience=SUPABASE_AUDIENCE,
             options={"require": ["exp", "sub"]},
         )
     except jwt.ExpiredSignatureError as exc:
@@ -59,6 +65,8 @@ def _verify_with_jwks(token: str, supabase_url: str) -> Identity:
             token,
             signing_key.key,
             algorithms=["RS256", "ES256"],
+            audience=SUPABASE_AUDIENCE,
+            issuer=f"{supabase_url.rstrip('/')}/auth/v1",
             options={"require": ["exp", "sub"]},
         )
     except jwt.ExpiredSignatureError as exc:

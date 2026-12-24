@@ -63,9 +63,13 @@ class GeminiProvider:
                 if turn.text:
                     model_parts.append({"text": turn.text})
                 for call in turn.tool_calls:
-                    model_parts.append(
-                        {"functionCall": {"name": call.name, "args": call.arguments}}
-                    )
+                    call_part: dict[str, Any] = {
+                        "functionCall": {"name": call.name, "args": call.arguments}
+                    }
+                    if call.thought_signature:
+                        # Required by Gemini for replayed function calls (400 otherwise)
+                        call_part["thoughtSignature"] = call.thought_signature
+                    model_parts.append(call_part)
                 if model_parts:
                     contents.append({"role": "model", "parts": model_parts})
 
@@ -172,6 +176,7 @@ class GeminiProvider:
                                 id=f"call_{abs(hash(fc.get('name', ''))) % 10**8}",
                                 name=fc.get("name", ""),
                                 arguments=fc.get("args") or {},
+                                thought_signature=part.get("thoughtSignature"),
                             )
                         )
             if finish_reason == "STOP" or saw_content:
