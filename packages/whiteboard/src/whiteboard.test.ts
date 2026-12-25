@@ -1,10 +1,17 @@
 import { describe, expect, it } from "vitest";
 import {
+  EXIT_DURATION_MS,
   ExpressionError,
+  REVEAL_MAX_MS,
+  REVEAL_MIN_MS,
   autoYRange,
   compileExpression,
   parseWhiteboardCommand,
+  revealDurationMs,
   sampleFunction,
+  shapeTiming,
+  shouldAnimate,
+  type ContentCommand,
 } from "./index";
 
 describe("expression compiler", () => {
@@ -110,6 +117,109 @@ describe("command parsing", () => {
     expect(graph?.kind).toBe("plot_graph");
     if (graph?.kind === "plot_graph") {
       expect(graph.y_min).toBeNull();
+      expect(graph.animate).toBe(true);
     }
+    const diagram = parseWhiteboardCommand({
+      kind: "draw_diagram",
+      shapes: [{ type: "line", x: 0, y: 0, x2: 5, y2: 5 }],
+    });
+    expect(diagram?.kind).toBe("draw_diagram");
+    if (diagram?.kind === "draw_diagram") {
+      expect(diagram.animate).toBe(true);
+    }
+  });
+
+  it("keeps an explicit animate=false on every content command", () => {
+    const equation = parseWhiteboardCommand({
+      kind: "write_equation", latex: "x=1", animate: false,
+    });
+    const graph = parseWhiteboardCommand({
+      kind: "plot_graph", expression: "x", x_min: 0, x_max: 1, animate: false,
+    });
+    const diagram = parseWhiteboardCommand({
+      kind: "draw_diagram",
+      shapes: [{ type: "line", x: 0, y: 0, x2: 5, y2: 5 }],
+      animate: false,
+    });
+    for (const cmd of [equation, graph, diagram]) {
+      expect(cmd).toBeTruthy();
+      expect(cmd && "animate" in cmd ? cmd.animate : null).toBe(false);
+    }
+  });
+});
+
+describe("command motion", () => {
+  const equation = (latex: string, animate = true): ContentCommand => ({
+    kind: "write_equation",
+    id: "eq",
+    latex,
+    label: null,
+    animate,
+    position: { x: 0, y: 0 },
+  });
+  const graph = (animate = true): ContentCommand => ({
+    kind: "plot_graph",
+    id: "g",
+    expression: "x**2",
+    x_min: -2,
+    x_max: 2,
+    y_min: null,
+    y_max: null,
+    label: null,
+    animate,
+  });
+  const diagram = (count: number, animate = true): ContentCommand => ({
+    kind: "draw_diagram",
+    id: "d",
+    description: "shapes",
+    shapes: Array.from({ length: count }, () => ({
+      type: "line" as const,
+      x: 0,
+      y: 0,
+      x2: 10,
+      y2: 10,
+    })),
+    position: { x: 0, y: 0 },
+    animate,
+  });
+
+  it("honours animate=false and the reduced-motion preference", () => {
+    expect(shouldAnimate({ animate: true }, false)).toBe(true);
+    expect(shouldAnimate({}, false)).toBe(true); // omitted defaults to animated
+    expect(shouldAnimate({ animate: false }, false)).toBe(false);
+    expect(shouldAnimate({ animate: true }, true)).toBe(false);
+    expect(revealDurationMs(equation("x=1", false), false)).toBe(0);
+    expect(revealDurationMs(equation("x=1"), true)).toBe(0);
+    expect(revealDurationMs(graph(false), false)).toBe(0);
+    expect(revealDurationMs(diagram(4, false), false)).toBe(0);
+  });
+
+  it("scales equation reveal with length inside readable bounds", () => {
+    const short = revealDurationMs(equation("x=1"), false);
+    const long = revealDurationMs(equation("x=\\frac{-b\\pm\\sqrt{b^2-4ac}}{2a}"), false);
+    expect(short).toBeGreaterThanOrEqual(REVEAL_MIN_MS);
+    expect(long).toBeGreaterThan(short);
+    expect(revealDurationMs(equation("y".repeat(400)), false)).toBe(REVEAL_MAX_MS);
+  });
+
+  it("gives graphs a draw time and diagrams a staggered reveal", () => {
+    expect(revealDurationMs(graph(), false)).toBeGreaterThanOrEqual(REVEAL_MIN_MS);
+    const small = revealDurationMs(diagram(2), false);
+    const large = revealDurationMs(diagram(12), false);
+    expect(large).toBeGreaterThan(small);
+    expect(revealDurationMs(diagram(80), false)).toBe(REVEAL_MAX_MS);
+
+    const first = shapeTiming(0, 4, 800);
+    const last = shapeTiming(3, 4, 800);
+    expect(first.delayMs).toBe(0);
+    expect(last.delayMs).toBeGreaterThan(first.delayMs);
+    expect(last.delayMs + last.durationMs).toBeLessThanOrEqual(800 + 120);
+    expect(shapeTiming(0, 4, 0)).toEqual({ delayMs: 0, durationMs: 0 });
+    expect(shapeTiming(9, 4, 800)).toEqual(shapeTiming(3, 4, 800)); // clamped
+  });
+
+  it("reserves a positive exit window for erased items", () => {
+    expect(EXIT_DURATION_MS).toBeGreaterThan(0);
+    expect(EXIT_DURATION_MS).toBeLessThanOrEqual(400);
   });
 });

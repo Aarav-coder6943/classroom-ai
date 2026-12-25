@@ -36,6 +36,7 @@ class PlotGraph(BaseModel):
     y_min: Optional[float] = None
     y_max: Optional[float] = None
     label: Optional[str] = None
+    animate: bool = True
 
 
 class DiagramShape(BaseModel):
@@ -55,6 +56,7 @@ class DrawDiagram(BaseModel):
     description: str = ""
     shapes: list[DiagramShape] = Field(min_length=1, max_length=60)
     position: Position = Field(default_factory=Position)
+    animate: bool = True
 
 
 class Highlight(BaseModel):

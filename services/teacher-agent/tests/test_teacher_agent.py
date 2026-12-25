@@ -389,6 +389,26 @@ def test_all_board_command_kinds_validate() -> None:
     assert parse_command({"kind": "clear"}).kind == "clear"
 
 
+def test_content_commands_animate_by_default_and_can_opt_out() -> None:
+    equation = parse_command({"kind": "write_equation", "latex": "x=1"})
+    graph = parse_command({"kind": "plot_graph", "expression": "x**2", "x_min": -5, "x_max": 5})
+    diagram = parse_command(
+        {"kind": "draw_diagram", "description": "ray diagram",
+         "shapes": [{"type": "line", "x": 0, "y": 0, "x2": 10, "y2": 10}]}
+    )
+    assert equation.animate is True
+    assert graph.animate is True
+    assert diagram.animate is True
+    still_graph = parse_command(
+        {"kind": "plot_graph", "expression": "x", "x_min": -1, "x_max": 1, "animate": False}
+    )
+    still_diagram = parse_command(
+        {"kind": "draw_diagram", "shapes": [{"type": "rect", "x": 0, "y": 0}], "animate": False}
+    )
+    assert still_graph.animate is False
+    assert still_diagram.animate is False
+
+
 def test_invalid_board_command_rejected() -> None:
     with pytest.raises(ValidationError):
         parse_command({"kind": "write_equation"})  # missing latex

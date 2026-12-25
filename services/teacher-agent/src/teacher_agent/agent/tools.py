@@ -58,6 +58,7 @@ STUDY_TOOLS: list[ToolSpec] = [
                 "y_min": {"type": "number"},
                 "y_max": {"type": "number"},
                 "label": {"type": "string"},
+                "animate": {"type": "boolean", "description": "Curve draw-in animation (default true)"},
             },
             "required": ["expression", "x_min", "x_max"],
         },
@@ -74,6 +75,7 @@ STUDY_TOOLS: list[ToolSpec] = [
             "properties": {
                 "description": {"type": "string", "description": "What the diagram shows"},
                 "shapes": {"type": "array", "items": _SHAPE_SCHEMA},
+                "animate": {"type": "boolean", "description": "Staggered shape reveal animation (default true)"},
             },
             "required": ["description", "shapes"],
         },

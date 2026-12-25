@@ -3,6 +3,13 @@ import { useEffect, useMemo, useRef } from "react";
 import * as THREE from "three";
 import type { LipSyncDriver } from "./viseme";
 import { NEUTRAL_POSE, GESTURES, sampleGesture, type Pose } from "./gestures";
+import {
+  EXPRESSIONS,
+  NEUTRAL_EXPRESSION,
+  resolveExpression,
+  type ExpressionName,
+  type ExpressionParams,
+} from "./expressions";
 
 export type GestureSignal = {
   name: string;
@@ -20,6 +27,11 @@ export type TeacherAvatarProps = {
   lookAt?: "camera" | "board";
   /** Yaw (radians) toward the whiteboard. */
   boardYaw?: number;
+  /**
+   * Explicit facial expression. When omitted, the expression follows the
+   * active gesture and whether the teacher is speaking.
+   */
+  expression?: ExpressionName | null;
 };
 
 const SKIN = "#c08a63";
@@ -41,19 +53,21 @@ const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
  * (A VRM model can replace this rig later behind the same props.)
  *
  * Behaviour: breathing, blinking, eye contact, board orientation, speech
- * lip-sync and procedural gestures.
+ * lip-sync, procedural gestures and facial expressions.
  */
 export default function TeacherAvatar({
   lipSync,
   gesture,
   lookAt = "camera",
   boardYaw = 0.55,
+  expression = null,
 }: TeacherAvatarProps) {
   const root = useRef<THREE.Group>(null);
   const torso = useRef<THREE.Group>(null);
   const head = useRef<THREE.Group>(null);
   const mouth = useRef<THREE.Group>(null);
   const mouthTeeth = useRef<THREE.Mesh>(null);
+  const smileArc = useRef<THREE.Mesh>(null);
   const eyeL = useRef<THREE.Group>(null);
   const eyeR = useRef<THREE.Group>(null);
   const browL = useRef<THREE.Mesh>(null);
@@ -71,6 +85,7 @@ export default function TeacherAvatar({
     blinkAt: 2 + Math.random() * 3,
     blinkStart: -1,
     smoothed: { ...NEUTRAL_POSE } as Pose,
+    face: { ...NEUTRAL_EXPRESSION } as ExpressionParams,
     lookYaw: 0,
     lookPitch: 0,
     lastNow: 0,
@@ -105,11 +120,13 @@ export default function TeacherAvatar({
 
     // -- gesture ---------------------------------------------------------
     let pose: Pose = NEUTRAL_POSE;
+    let activeGesture: string | null = null;
     if (gesture && GESTURES[gesture.name]) {
       const spec = GESTURES[gesture.name];
       if (a.gestureStartedAt < 0) a.gestureStartedAt = t;
       const u = (t - a.gestureStartedAt) / spec.duration;
       if (u <= 1) {
+        activeGesture = gesture.name;
         const sampled = sampleGesture(spec, u);
         const s = clamp01(gesture.intensity);
         pose = {
@@ -139,6 +156,23 @@ export default function TeacherAvatar({
 
     // -- lip sync --------------------------------------------------------
     const openness = lipSync ? lipSync.tick(dt, t) : 0;
+
+    // -- facial expression ----------------------------------------------
+    // follows the active gesture and speech, or an explicit host override
+    const exprTarget =
+      EXPRESSIONS[
+        resolveExpression({
+          gesture: activeGesture,
+          speaking,
+          override: expression,
+        })
+      ];
+    const face = a.face;
+    const faceRate = dt * 5;
+    face.browRaise = lerp(face.browRaise, exprTarget.browRaise, faceRate);
+    face.browTilt = lerp(face.browTilt, exprTarget.browTilt, faceRate);
+    face.smile = lerp(face.smile, exprTarget.smile, faceRate);
+    face.eyeOpen = lerp(face.eyeOpen, exprTarget.eyeOpen, faceRate);
 
     // -- blink -----------------------------------------------------------
     let eyeScale = 1;
@@ -170,8 +204,12 @@ export default function TeacherAvatar({
     }
     if (mouth.current) {
       const open = openness;
+      // closed mouth is drawn by the curved expression arc; the filled mouth
+      // only appears while speaking
+      mouth.current.visible = open > 0.015;
       const scale = 0.18 + open * 1.35;
-      mouth.current.scale.set(1 + open * 0.22, scale, 1);
+      const width = (1 + open * 0.22) * (1 + Math.max(0, face.smile) * 0.18);
+      mouth.current.scale.set(width, scale, 1);
       mouth.current.position.y = -0.062 - open * 0.012; // local to the head
       if (mouthTeeth.current) {
         const teethVisible = clamp01((open - 0.25) * 2.2);
@@ -179,13 +217,32 @@ export default function TeacherAvatar({
         mouthTeeth.current.position.y = 0.012 - open * 0.01; // local to the mouth
       }
     }
-    if (eyeL.current) eyeL.current.scale.y = eyeScale;
-    if (eyeR.current) eyeR.current.scale.y = eyeScale;
+    if (smileArc.current) {
+      const mat = smileArc.current.material as THREE.MeshStandardMaterial;
+      // smile (+) curves down like a U, concern (-) flips to a frown arc
+      const curve = Math.abs(face.smile);
+      const opacity = clamp01(curve * 1.5) * clamp01(1 - openness * 4);
+      mat.opacity = opacity;
+      smileArc.current.visible = opacity > 0.02;
+      smileArc.current.rotation.z =
+        (face.smile >= 0 ? 1.17 : 0.17) * Math.PI;
+    }
+    const eyeOpenScale = eyeScale * face.eyeOpen;
+    if (eyeL.current) eyeL.current.scale.y = eyeOpenScale;
+    if (eyeR.current) eyeR.current.scale.y = eyeOpenScale;
 
     const browBase = 1.612 - 1.56; // local y inside the head group
     const speakingBrow = speaking ? 0.004 * (0.5 + 0.5 * Math.sin(t * 6)) : 0;
-    if (browL.current) browL.current.position.y = browBase + sm.browRaise * 0.014 + speakingBrow;
-    if (browR.current) browR.current.position.y = browBase + sm.browRaise * 0.014 + speakingBrow;
+    const browLift =
+      sm.browRaise * 0.014 + face.browRaise * 0.012 + speakingBrow;
+    if (browL.current) {
+      browL.current.position.y = browBase + browLift;
+      browL.current.rotation.z = 0.1 + face.browTilt * 0.34;
+    }
+    if (browR.current) {
+      browR.current.position.y = browBase + browLift;
+      browR.current.rotation.z = -0.1 - face.browTilt * 0.34;
+    }
 
     if (armR.current) {
       armR.current.rotation.z = sm.rShoulder;
@@ -289,6 +346,21 @@ export default function TeacherAvatar({
         <mesh position={[0, -0.017, 0.125]} scale={[0.75, 1.25, 0.9]}>
           <sphereGeometry args={[0.019, 14, 14]} />
           <meshStandardMaterial color={SKIN_DARK} roughness={0.7} />
+        </mesh>
+        {/* closed-mouth expression arc (smile / frown), faded out while speaking */}
+        <mesh
+          ref={smileArc}
+          position={[0, -0.066, 0.124]}
+          rotation={[0, 0, Math.PI * 1.17]}
+          visible={false}
+        >
+          <torusGeometry args={[0.024, 0.0032, 6, 20, Math.PI * 0.66]} />
+          <meshStandardMaterial
+            color={MOUTH}
+            roughness={0.55}
+            transparent
+            opacity={0}
+          />
         </mesh>
         {/* mouth (group scale is driven by lip-sync each frame) */}
         <group ref={mouth} position={[0, -0.062, 0.113]} scale={[1, 0.18, 1]}>

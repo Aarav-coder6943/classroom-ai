@@ -1,13 +1,46 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import katex from "katex";
 import {
+  EXIT_DURATION_MS,
   autoYRange,
+  revealDurationMs,
   sampleFunction,
+  shapeTiming,
+  type ContentCommand,
+  type DiagramShape,
   type WhiteboardCommand,
 } from "@classroom/whiteboard";
 import { useBoardStore, type BoardItem } from "@/stores/boardStore";
+
+// ---------------------------------------------------------------------------
+// Reduced-motion preference (motion is decorative; content is always readable)
+// ---------------------------------------------------------------------------
+
+function usePrefersReducedMotion(): boolean {
+  const [reduced, setReduced] = useState(false);
+  useEffect(() => {
+    const mq = window.matchMedia("(prefers-reduced-motion: reduce)");
+    const update = () => setReduced(mq.matches);
+    update();
+    mq.addEventListener("change", update);
+    return () => mq.removeEventListener("change", update);
+  }, []);
+  return reduced;
+}
+
+function cssVars(vars: Record<string, string>): CSSProperties {
+  return vars as CSSProperties;
+}
+
+function isContentCommand(command: WhiteboardCommand): command is ContentCommand {
+  return (
+    command.kind === "write_equation" ||
+    command.kind === "plot_graph" ||
+    command.kind === "draw_diagram"
+  );
+}
 
 // ---------------------------------------------------------------------------
 // KaTeX rendering (server-safe: errors become visible text, never a crash)
@@ -40,7 +73,15 @@ function escapeHtml(s: string): string {
 // Graph plotting (real sampled data from the shared expression engine)
 // ---------------------------------------------------------------------------
 
-function GraphPlot({ command }: { command: Extract<WhiteboardCommand, { kind: "plot_graph" }> }) {
+function GraphPlot({
+  command,
+  animate,
+  revealMs,
+}: {
+  command: Extract<WhiteboardCommand, { kind: "plot_graph" }>;
+  animate: boolean;
+  revealMs: number;
+}) {
   const view = useMemo(() => {
     try {
       const points = sampleFunction(command.expression, command.x_min, command.x_max, 320);
@@ -85,6 +126,7 @@ function GraphPlot({ command }: { command: Extract<WhiteboardCommand, { kind: "p
 
   const zeroY = toPx(0, 0)[1];
   const zeroX = toPx(0, 0)[0];
+  const drawStyle = animate ? cssVars({ "--reveal-ms": `${revealMs}ms` }) : undefined;
 
   return (
     <figure className="m-0">
@@ -112,11 +154,14 @@ function GraphPlot({ command }: { command: Extract<WhiteboardCommand, { kind: "p
         {zeroX >= pad && zeroX <= W - pad && (
           <line x1={zeroX} y1={pad} x2={zeroX} y2={H - pad} stroke="var(--line-strong)" strokeWidth="1.2" />
         )}
-        {/* curve */}
+        {/* curve — draws in along its real path when animated */}
         {paths.map((d, i) => (
           <polyline
             key={i}
             points={d}
+            className={animate ? "board-draw" : undefined}
+            pathLength={animate ? 1 : undefined}
+            style={drawStyle}
             fill="none"
             stroke="var(--accent)"
             strokeWidth="2.2"
@@ -148,7 +193,51 @@ function GraphPlot({ command }: { command: Extract<WhiteboardCommand, { kind: "p
 // Diagrams (plain SVG shapes from the structured command)
 // ---------------------------------------------------------------------------
 
-function Diagram({ command }: { command: Extract<WhiteboardCommand, { kind: "draw_diagram" }> }) {
+function renderShape(s: DiagramShape) {
+  const stroke = "var(--text)";
+  const common = { stroke, strokeWidth: 1.8, fill: "none" } as const;
+  switch (s.type) {
+    case "line":
+      return <line x1={s.x} y1={s.y} x2={s.x2 ?? s.x} y2={s.y2 ?? s.y} {...common} />;
+    case "arrow": {
+      const x2 = s.x2 ?? s.x;
+      const y2 = s.y2 ?? s.y;
+      const angle = Math.atan2(y2 - s.y, x2 - s.x);
+      const head = 9;
+      return (
+        <>
+          <line x1={s.x} y1={s.y} x2={x2} y2={y2} {...common} />
+          <path
+            d={`M ${x2} ${y2} L ${x2 - head * Math.cos(angle - 0.42)} ${y2 - head * Math.sin(angle - 0.42)} M ${x2} ${y2} L ${x2 - head * Math.cos(angle + 0.42)} ${y2 - head * Math.sin(angle + 0.42)}`}
+            {...common}
+          />
+        </>
+      );
+    }
+    case "rect":
+      return <rect x={s.x} y={s.y} width={s.w ?? 60} height={s.h ?? 40} rx="4" {...common} />;
+    case "circle":
+      return <ellipse cx={s.x} cy={s.y} rx={(s.w ?? 40) / 2} ry={(s.h ?? 40) / 2} {...common} />;
+    case "text":
+      return (
+        <text x={s.x} y={s.y} fontSize="13" fill="var(--text-soft)" className="mono">
+          {s.label ?? ""}
+        </text>
+      );
+    default:
+      return null;
+  }
+}
+
+function Diagram({
+  command,
+  animate,
+  revealMs,
+}: {
+  command: Extract<WhiteboardCommand, { kind: "draw_diagram" }>;
+  animate: boolean;
+  revealMs: number;
+}) {
   return (
     <figure className="m-0">
       <svg
@@ -158,41 +247,25 @@ function Diagram({ command }: { command: Extract<WhiteboardCommand, { kind: "dra
         style={{ width: "100%", maxWidth: 460, background: "var(--board-bg)", border: "1px solid var(--line)", borderRadius: 10 }}
       >
         {command.shapes.map((s, i) => {
-          const stroke = "var(--text)";
-          const common = { stroke, strokeWidth: 1.8, fill: "none" } as const;
-          switch (s.type) {
-            case "line":
-              return <line key={i} x1={s.x} y1={s.y} x2={s.x2 ?? s.x} y2={s.y2 ?? s.y} {...common} />;
-            case "arrow": {
-              const x2 = s.x2 ?? s.x;
-              const y2 = s.y2 ?? s.y;
-              const angle = Math.atan2(y2 - s.y, x2 - s.x);
-              const head = 9;
-              return (
-                <g key={i}>
-                  <line x1={s.x} y1={s.y} x2={x2} y2={y2} {...common} />
-                  <path
-                    d={`M ${x2} ${y2} L ${x2 - head * Math.cos(angle - 0.42)} ${y2 - head * Math.sin(angle - 0.42)} M ${x2} ${y2} L ${x2 - head * Math.cos(angle + 0.42)} ${y2 - head * Math.sin(angle + 0.42)}`}
-                    {...common}
-                  />
-                </g>
-              );
-            }
-            case "rect":
-              return (
-                <rect key={i} x={s.x} y={s.y} width={s.w ?? 60} height={s.h ?? 40} rx="4" {...common} />
-              );
-            case "circle":
-              return <ellipse key={i} cx={s.x} cy={s.y} rx={(s.w ?? 40) / 2} ry={(s.h ?? 40) / 2} {...common} />;
-            case "text":
-              return (
-                <text key={i} x={s.x} y={s.y} fontSize="13" fill="var(--text-soft)" className="mono">
-                  {s.label ?? ""}
-                </text>
-              );
-            default:
-              return null;
-          }
+          const timing = animate
+            ? shapeTiming(i, command.shapes.length, revealMs)
+            : null;
+          return (
+            <g
+              key={i}
+              className={timing ? "board-shape-in" : undefined}
+              style={
+                timing
+                  ? cssVars({
+                      "--shape-delay": `${timing.delayMs}ms`,
+                      "--shape-ms": `${timing.durationMs}ms`,
+                    })
+                  : undefined
+              }
+            >
+              {renderShape(s)}
+            </g>
+          );
         })}
       </svg>
       {command.description && (
@@ -208,7 +281,17 @@ function Diagram({ command }: { command: Extract<WhiteboardCommand, { kind: "dra
 // Item list
 // ---------------------------------------------------------------------------
 
-function BoardCard({ item, highlighted }: { item: BoardItem; highlighted: boolean }) {
+function BoardCard({
+  item,
+  highlighted,
+  highlightAt,
+  reducedMotion,
+}: {
+  item: BoardItem;
+  highlighted: boolean;
+  highlightAt: number | null;
+  reducedMotion: boolean;
+}) {
   const { command } = item;
   const border = highlighted ? "var(--accent)" : "var(--line)";
   const note =
@@ -216,15 +299,31 @@ function BoardCard({ item, highlighted }: { item: BoardItem; highlighted: boolea
     command.kind === "plot_graph" ? command.label :
     null;
 
+  // Entrance motion plays once, while the command is fresh — remounting the
+  // board (e.g. navigating back) or re-highlighting must not replay it.
+  const revealMs = isContentCommand(command)
+    ? revealDurationMs(command, reducedMotion)
+    : 0;
+  const animate = revealMs > 0 && Date.now() - item.at < revealMs + 600;
+
   return (
     <article
-      className="panel p-4"
+      id={`board-item-${command.id}`}
+      className="panel relative p-4"
       style={{ borderColor: border, transition: "border-color 0.2s ease" }}
       aria-label={note ?? command.kind}
     >
+      {highlighted && highlightAt != null && (
+        <span key={highlightAt} aria-hidden className="board-highlight-ring" />
+      )}
       {command.kind === "write_equation" && (
         <>
-          <KaTeX latex={command.latex} />
+          <div
+            className={animate ? "board-reveal" : undefined}
+            style={animate ? cssVars({ "--reveal-ms": `${revealMs}ms` }) : undefined}
+          >
+            <KaTeX latex={command.latex} />
+          </div>
           {note && (
             <p className="mt-1.5 text-xs" style={{ color: "var(--text-mute)" }}>
               {note}
@@ -232,8 +331,12 @@ function BoardCard({ item, highlighted }: { item: BoardItem; highlighted: boolea
           )}
         </>
       )}
-      {command.kind === "plot_graph" && <GraphPlot command={command} />}
-      {command.kind === "draw_diagram" && <Diagram command={command} />}
+      {command.kind === "plot_graph" && (
+        <GraphPlot command={command} animate={animate} revealMs={revealMs} />
+      )}
+      {command.kind === "draw_diagram" && (
+        <Diagram command={command} animate={animate} revealMs={revealMs} />
+      )}
       {command.kind === "highlight" && (
         <p className="text-sm" style={{ color: "var(--accent)" }}>
           <strong>Highlighted:</strong> {command.note ?? "see the item above"}
@@ -258,6 +361,48 @@ export default function Whiteboard() {
   const [studentMode, setStudentMode] = useState(false);
   const [Excalidraw, setExcalidraw] = useState<React.ComponentType<any> | null>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
+  const reducedMotion = usePrefersReducedMotion();
+
+  // Recently erased items stay mounted briefly so erase/clear fades out
+  // instead of snapping away.
+  const [exiting, setExiting] = useState<BoardItem[]>([]);
+  const previousItems = useRef<BoardItem[]>(items);
+  const exitTimers = useRef(new Map<string, ReturnType<typeof setTimeout>>());
+
+  useEffect(() => {
+    const previous = previousItems.current;
+    previousItems.current = items;
+    const currentIds = new Set(items.map((i) => i.command.id));
+    const removed = previous.filter((i) => !currentIds.has(i.command.id));
+    if (removed.length === 0 || reducedMotion) return;
+    setExiting((prev) => {
+      const known = new Set(prev.map((p) => p.command.id));
+      return [...prev, ...removed.filter((r) => !known.has(r.command.id))];
+    });
+    for (const item of removed) {
+      const id = item.command.id;
+      const existing = exitTimers.current.get(id);
+      if (existing) clearTimeout(existing);
+      exitTimers.current.set(
+        id,
+        setTimeout(() => {
+          exitTimers.current.delete(id);
+          setExiting((prev) => prev.filter((p) => p.command.id !== id));
+        }, EXIT_DURATION_MS + 80),
+      );
+    }
+  }, [items, reducedMotion]);
+
+  useEffect(() => {
+    const timers = exitTimers.current;
+    return () => {
+      for (const timer of timers.values()) clearTimeout(timer);
+      timers.clear();
+    };
+  }, []);
+
+  const liveIds = new Set(items.map((i) => i.command.id));
+  const visibleExiting = exiting.filter((e) => !liveIds.has(e.command.id));
 
   // Excalidraw is heavy — load it only when the student actually draws.
   useEffect(() => {
@@ -271,11 +416,26 @@ export default function Whiteboard() {
     };
   }, [studentMode, Excalidraw]);
 
-  // keep the newest teacher item in view
+  const highlightId = highlight?.targetId ?? null;
+  const highlightAt = highlight?.at ?? 0;
+
+  // follow the newest teacher item; when something is highlighted, bring it
+  // into view instead
   useEffect(() => {
     const el = scrollRef.current;
-    if (el) el.scrollTo({ top: el.scrollHeight, behavior: "smooth" });
-  }, [items.length]);
+    if (!el) return;
+    if (highlightId) {
+      const target = document.getElementById(`board-item-${highlightId}`);
+      if (target && el.contains(target)) {
+        target.scrollIntoView({
+          block: "nearest",
+          behavior: reducedMotion ? "auto" : "smooth",
+        });
+      }
+      return;
+    }
+    el.scrollTo({ top: el.scrollHeight, behavior: reducedMotion ? "auto" : "smooth" });
+  }, [items.length, highlightId, highlightAt, reducedMotion]);
 
   return (
     <section className="panel flex h-full min-h-0 flex-col overflow-hidden" aria-label="Whiteboard">
@@ -313,7 +473,7 @@ export default function Whiteboard() {
       )}
 
       <div ref={scrollRef} className="scroll-thin min-h-0 flex-1 space-y-4 overflow-y-auto p-4">
-        {items.length === 0 && !studentMode && (
+        {items.length === 0 && visibleExiting.length === 0 && !studentMode && (
           <div className="flex h-full flex-col items-center justify-center gap-2 text-center">
             <p className="text-sm" style={{ color: "var(--text-mute)" }}>
               The board is empty.
@@ -328,7 +488,14 @@ export default function Whiteboard() {
             key={item.command.id}
             item={item}
             highlighted={Boolean(highlight && highlight.targetId === item.command.id)}
+            highlightAt={highlight?.at ?? null}
+            reducedMotion={reducedMotion}
           />
+        ))}
+        {visibleExiting.map((item) => (
+          <div key={`exit-${item.command.id}`} className="board-exit" aria-hidden>
+            <BoardCard item={item} highlighted={false} highlightAt={null} reducedMotion={reducedMotion} />
+          </div>
         ))}
         {highlight && !highlight.targetId && (
           <p className="text-sm" style={{ color: "var(--accent)" }}>

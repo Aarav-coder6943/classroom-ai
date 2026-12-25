@@ -40,6 +40,7 @@ export const WhiteboardCommand = z.discriminatedUnion("kind", [
     y_min: z.number().nullable().default(null),
     y_max: z.number().nullable().default(null),
     label: z.string().nullish(),
+    animate: z.boolean().default(true),
   }),
   z.object({
     kind: z.literal("draw_diagram"),
@@ -47,6 +48,7 @@ export const WhiteboardCommand = z.discriminatedUnion("kind", [
     description: z.string().default(""),
     shapes: z.array(DiagramShape).min(1).max(60),
     position: Position.default({ x: 0, y: 0 }),
+    animate: z.boolean().default(true),
   }),
   z.object({
     kind: z.literal("highlight"),

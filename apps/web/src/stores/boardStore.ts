@@ -9,7 +9,12 @@ export type BoardItem = {
   at: number;
 };
 
-export type HighlightState = { targetId: string | null; note: string | null };
+export type HighlightState = {
+  targetId: string | null;
+  note: string | null;
+  /** timestamp so repeated highlights of the same item re-trigger the pulse */
+  at: number;
+};
 
 type BoardState = {
   items: BoardItem[];
@@ -51,7 +56,11 @@ export const useBoardStore = create<BoardState>((set) => ({
         }
         case "highlight":
           return {
-            highlight: { targetId: command.target_id ?? null, note: command.note ?? null },
+            highlight: {
+              targetId: command.target_id ?? null,
+              note: command.note ?? null,
+              at: Date.now(),
+            },
             rejected: null,
           };
         default:
