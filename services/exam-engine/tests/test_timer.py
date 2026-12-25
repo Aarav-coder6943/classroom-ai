@@ -131,3 +131,76 @@ def test_cannot_start_twice() -> None:
     timer.start()
     with pytest.raises(ValueError):
         timer.start()
+
+
+# -- restore after a process restart -------------------------------------
+
+
+def test_restore_reanchors_from_remaining_snapshot() -> None:
+    clock = FakeClock()
+    session = _session(600)
+    session.state = ExamState.IN_PROGRESS
+    timer = ExamTimer(session, clock=clock)
+
+    timer.restore(240.0)  # snapshot written by the previous process
+    assert timer.remaining() == pytest.approx(240.0, abs=0.01)
+
+    clock.advance(40)
+    assert timer.remaining() == pytest.approx(200.0, abs=0.01)
+
+
+def test_restore_derives_remaining_from_ends_at() -> None:
+    from datetime import datetime, timedelta, timezone
+
+    clock = FakeClock()
+    session = _session(600)
+    session.state = ExamState.IN_PROGRESS
+    session.ends_at = datetime.now(timezone.utc) + timedelta(seconds=300)
+    timer = ExamTimer(session, clock=clock)
+
+    timer.restore(None)  # no snapshot: wall clock is authoritative
+    assert 295 <= timer.remaining() <= 300
+
+
+def test_restore_expires_a_session_that_ran_out_during_downtime() -> None:
+    from datetime import datetime, timedelta, timezone
+
+    clock = FakeClock()
+    session = _session(600)
+    session.state = ExamState.IN_PROGRESS
+    session.ends_at = datetime.now(timezone.utc) - timedelta(seconds=10)
+    timer = ExamTimer(session, clock=clock)
+
+    timer.restore(None)
+    status = timer.tick()
+    assert status.state is ExamState.TIME_EXPIRED
+    assert timer.remaining() == 0.0
+
+
+def test_restore_keeps_a_break_paused_across_restart() -> None:
+    clock = FakeClock()
+    session = _session(600, allow_breaks=True)
+    session.state = ExamState.ON_BREAK
+    timer = ExamTimer(session, clock=clock)
+
+    timer.restore(480.0)
+    clock.advance(30)  # break clock restarts from now; exam clock stays frozen
+    assert timer.remaining() == pytest.approx(480.0, abs=0.01)
+
+    timer.end_break()  # 30s break, inside the 60s free allowance
+    assert session.state is ExamState.IN_PROGRESS
+    assert timer.remaining() == pytest.approx(480.0, abs=0.01)
+
+
+def test_restore_ignores_finished_or_unstarted_sessions() -> None:
+    clock = FakeClock()
+    draft = _session(600)
+    ExamTimer(draft, clock=clock).restore(123.0)
+    assert draft.state is ExamState.DRAFT
+    assert ExamTimer(draft, clock=clock).remaining() == 600  # untouched
+
+    submitted = _session(600)
+    submitted.state = ExamState.SUBMITTED
+    timer = ExamTimer(submitted, clock=clock)
+    timer.restore(500.0)
+    assert timer.remaining() == 0.0

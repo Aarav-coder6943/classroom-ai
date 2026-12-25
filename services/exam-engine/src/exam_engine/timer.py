@@ -56,6 +56,37 @@ class ExamTimer:
         self.session.ends_at = wall + timedelta(seconds=self.session.config.duration_seconds)
         self.session.log(ExamEventType.SESSION_STARTED, detail=self.session.config.title)
 
+    def restore(self, remaining_seconds: float | None = None) -> None:
+        """Re-anchor the monotonic clock after a process restart.
+
+        The monotonic origin does not survive a restart, so the persisted
+        remaining time (derived from the wall-clock `ends_at`, or a snapshot
+        taken at the last write) is converted back into a monotonic start
+        offset. A session that was on break resumes on break with its break
+        clock restarted from now; if the persisted time already ran out,
+        the next `tick()` expires the session as usual.
+        """
+        session = self.session
+        if session.state in (
+            ExamState.DRAFT,
+            ExamState.SUBMITTED,
+            ExamState.TIME_EXPIRED,
+            ExamState.ABANDONED,
+        ):
+            return
+        duration = session.config.duration_seconds
+        if remaining_seconds is None:
+            if session.ends_at is None:
+                return  # nothing persisted to restore from
+            remaining_seconds = (
+                session.ends_at - datetime.now(timezone.utc)
+            ).total_seconds() + session.break_seconds_used
+        remaining = max(0.0, min(float(remaining_seconds), duration))
+        elapsed = duration - remaining  # == (clock - started) - break_used
+        self._started_at = self._clock() - elapsed - session.break_seconds_used
+        if session.state is ExamState.ON_BREAK:
+            self._paused_at = self._clock()
+
     def _elapsed_seconds(self) -> float:
         if self._started_at is None:
             return 0.0

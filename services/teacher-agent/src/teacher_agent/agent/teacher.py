@@ -99,7 +99,7 @@ class TeacherAgent:
     # ------------------------------------------------------------------
     async def handle_user_message(self, turn_id: str, text: str) -> None:
         """Process one student utterance end-to-end."""
-        self.state.turns.append(Turn(role="user", text=text))
+        self.state.append_turn(Turn(role="user", text=text))
         self.state.trim()
 
         if not self.provider.is_configured():
@@ -172,14 +172,14 @@ class TeacherAgent:
 
             if tool_calls and results:
                 # Hand tool results back to the model for its spoken follow-up.
-                self.state.turns.append(
+                self.state.append_turn(
                     Turn(
                         role="assistant",
                         text="".join(iteration_text),
                         tool_calls=tool_calls,
                     )
                 )
-                self.state.turns.append(Turn(role="user", results=results))
+                self.state.append_turn(Turn(role="user", results=results))
                 continue
 
             if tool_calls and not results:
@@ -187,14 +187,14 @@ class TeacherAgent:
 
             # Final spoken turn for this user message.
             final_text = "".join(spoken)
-            self.state.turns.append(Turn(role="assistant", text=final_text))
+            self.state.append_turn(Turn(role="assistant", text=final_text))
             self.state.trim()
             await self.emit(AssistantMessage(turn_id=turn_id, text=final_text))
             return
 
         # Exhausted tool iterations — close the turn with whatever we have.
         final_text = "".join(spoken)
-        self.state.turns.append(Turn(role="assistant", text=final_text))
+        self.state.append_turn(Turn(role="assistant", text=final_text))
         self.state.trim()
         await self.emit(AssistantMessage(turn_id=turn_id, text=final_text))
 
@@ -202,7 +202,7 @@ class TeacherAgent:
     def _record_partial(self, partial_text: list[str], tool_calls: list[ToolCall]) -> None:
         text = "".join(partial_text).strip()
         if text or tool_calls:
-            self.state.turns.append(
+            self.state.append_turn(
                 Turn(role="assistant", text=text, tool_calls=tool_calls)
             )
             self.state.trim()

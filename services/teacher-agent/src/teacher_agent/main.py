@@ -15,6 +15,7 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from .academic_repo import AcademicRepository
 from .config import Settings, get_settings
+from .db import SupabaseDB
 from .memory import ConversationStore
 from .routers import academic, exam, health
 from .ws import classroom_websocket
@@ -50,14 +51,25 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         allow_headers=["*"],
     )
 
-    academic_repo = AcademicRepository()
+    # Persistence: enabled only when both the project URL and the
+    # server-side service-role key are configured; otherwise everything
+    # stays in memory (keyless local runs keep working unchanged).
+    db = (
+        SupabaseDB(settings.supabase_url, settings.supabase_service_role_key)
+        if settings.supabase_url and settings.supabase_service_role_key
+        else None
+    )
+    academic_repo = AcademicRepository(db=db)
     app.state.settings = settings
+    app.state.db = db
     app.state.academic = academic_repo
-    app.state.store = ConversationStore(academic=academic_repo)
+    app.state.store = ConversationStore(academic=academic_repo, db=db)
     app.state.exam_sessions = {}
     app.state.exam_timers = {}
     app.state.exam_schemes = {}
     app.state.exam_papers = {}
+    app.state.exam_event_counts = {}
+    app.state.exam_reports = {}
 
     app.include_router(health.router)
     app.include_router(academic.router)
@@ -77,11 +89,12 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         }
 
     logger.info(
-        "teacher-agent ready (provider=%s configured=%s auth=%s dev_bypass=%s)",
+        "teacher-agent ready (provider=%s configured=%s auth=%s dev_bypass=%s persistence=%s)",
         settings.ai_provider,
         settings.provider_configured,
         bool(settings.supabase_jwt_secret or settings.supabase_url),
         settings.dev_auth_bypass,
+        "on" if db is not None else "off",
     )
     return app
 

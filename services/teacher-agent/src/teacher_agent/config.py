@@ -37,6 +37,7 @@ class Settings(BaseSettings):
     # auth
     supabase_url: str = ""
     supabase_jwt_secret: str = ""
+    supabase_service_role_key: str = ""  # server-side only; enables persistence
     session_token_secret: str = ""
 
     # teacher identity

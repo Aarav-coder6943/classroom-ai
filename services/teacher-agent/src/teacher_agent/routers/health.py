@@ -21,4 +21,9 @@ async def health(request: Request) -> dict:
             "configured": bool(settings.supabase_jwt_secret or settings.supabase_url),
             "dev_auth_bypass": settings.dev_auth_bypass,
         },
+        "persistence": {
+            "configured": getattr(request.app.state, "db", None) is not None,
+            "note": "lessons, progress and exam sessions persist to Supabase "
+            "when configured; otherwise state is memory-only",
+        },
     }

@@ -35,6 +35,7 @@ from .protocol import (
     encode,
 )
 from .providers import get_provider
+from exam_engine import ExamState
 
 logger = logging.getLogger(__name__)
 
@@ -42,13 +43,23 @@ HELLO_TIMEOUT_SECONDS = 15
 
 
 class ClassroomChannel:
-    def __init__(self, websocket: WebSocket, settings: Settings, store: ConversationStore) -> None:
+    def __init__(
+        self,
+        websocket: WebSocket,
+        settings: Settings,
+        store: ConversationStore,
+        exam_sessions: dict | None = None,
+        exam_timers: dict | None = None,
+    ) -> None:
         self.ws = websocket
         self.settings = settings
         self.store = store
+        self.exam_sessions = exam_sessions or {}
+        self.exam_timers = exam_timers or {}
         self.provider = get_provider(settings)
         self._send_lock = asyncio.Lock()
         self._state: SessionState | None = None
+        self._student_id: str | None = None
         self._turn_task: asyncio.Task | None = None
         self._turn_cancel: asyncio.Event | None = None
 
@@ -79,6 +90,8 @@ class ClassroomChannel:
             await self._fail(exc.code, exc.message, recoverable=False)
             await self.ws.close(code=4401)
             return
+
+        self._student_id = identity.sub
 
         if hello.protocol_version != 1:
             await self._fail(
@@ -164,6 +177,7 @@ class ClassroomChannel:
             settings=self.settings,
             emit=self._send,
             is_cancelled=cancel.is_set,
+            time_remaining=self._time_remaining,
         )
 
         async def run() -> None:
@@ -177,6 +191,27 @@ class ClassroomChannel:
                 )
 
         self._turn_task = asyncio.create_task(run())
+
+    def _time_remaining(self) -> str | None:
+        """Live remaining time for this student's active examination.
+
+        The invigilator prompt previously showed 'unknown (not provided)'
+        because this was never wired up; now it reads the server-authoritative
+        timer directly, so the teacher states the real clock.
+        """
+        if not self.exam_sessions or not self.exam_timers or self._student_id is None:
+            return None
+        for session in reversed(list(self.exam_sessions.values())):
+            if session.student_id != self._student_id:
+                continue
+            if session.state not in (ExamState.IN_PROGRESS, ExamState.ON_BREAK):
+                continue
+            timer = self.exam_timers.get(session.id)
+            if timer is None:
+                continue
+            seconds = max(0, int(timer.status().remaining_seconds))
+            return f"{seconds // 60}:{seconds % 60:02d}"
+        return None
 
     def _cancel_active_turn(self, drop: bool = False) -> None:
         if self._turn_cancel is not None:
@@ -207,6 +242,11 @@ def _parse_client_event(raw: str) -> ClientEvent | None:
 async def classroom_websocket(websocket: WebSocket) -> None:
     settings: Settings = websocket.app.state.settings
     store: ConversationStore = websocket.app.state.store
+    exam_sessions = getattr(websocket.app.state, "exam_sessions", None)
+    exam_timers = getattr(websocket.app.state, "exam_timers", None)
     await websocket.accept()
-    channel = ClassroomChannel(websocket, settings, store)
+    channel = ClassroomChannel(
+        websocket, settings, store,
+        exam_sessions=exam_sessions, exam_timers=exam_timers,
+    )
     await channel.run()
