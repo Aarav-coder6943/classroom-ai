@@ -59,31 +59,166 @@ def test_subject_registry_and_enrolment(client: TestClient) -> None:
     assert progress["recommendations"] == []  # no syllabus topics yet
 
 
-def test_topics_attach_only_when_explicitly_supplied(client: TestClient) -> None:
-    ok = client.put(
+def test_syllabus_upload_candidates_and_confirmed_topics(client: TestClient) -> None:
+    # Invalid uploads are rejected.
+    fake = client.post(
+        "/api/academic/syllabus",
+        data={"subject_code": "0620"},
+        files={"file": ("fake.pdf", b"not a pdf", "application/pdf")},
+    )
+    assert fake.status_code == 400
+    assert fake.json()["detail"]["code"] == "invalid_pdf"
+    unknown = client.post(
+        "/api/academic/syllabus",
+        data={"subject_code": "9999"},
+        files={"file": ("s.pdf", minimal_pdf(["1 Topic"]), "application/pdf")},
+    )
+    assert unknown.status_code == 404
+
+    upload = client.post(
+        "/api/academic/syllabus",
+        data={"subject_code": "0620"},
+        files={"file": ("chem_syllabus.pdf", minimal_pdf([
+            "Cambridge IGCSE Chemistry 0620",
+            "1 The particulate nature of matter",
+            "1.1 Kinetic particle theory",
+            "1 describe the characteristics of solids, liquids and gases",
+            "2 Experimental techniques",
+        ]), "application/pdf")},
+    )
+    assert upload.status_code == 200, upload.text
+    body = upload.json()
+    assert body["verification_required"] is True
+    assert body["page_count"] == 1
+    assert body["document"]["status"] == "uploaded"
+    assert body["document"]["original_name"] == "chem_syllabus.pdf"
+    assert [c["id"] for c in body["candidates"]] == ["0620-1", "0620-1-1", "0620-2"]
+    assert body["candidates"][1]["parent_id"] == "0620-1"
+    doc_id = body["document"]["id"]
+
+    # Listed for its owner, filterable by subject.
+    docs = client.get("/api/academic/syllabus").json()["documents"]
+    assert [d["id"] for d in docs] == [doc_id]
+    assert client.get("/api/academic/syllabus?subject_code=0625").json()["documents"] == []
+
+    # Nothing becomes a topic until the student confirms it.
+    assert client.get("/api/academic/topics/0620").json()["topics"] == []
+
+    # Provenance is enforced: no document, wrong subject, unknown document.
+    no_doc = client.put(
         "/api/academic/topics/0620",
         json={"topics": [{"id": "0620-01", "subject_code": "0620", "name": "The particulate nature of matter"}]},
     )
-    assert ok.status_code == 200
+    assert no_doc.status_code == 400
+    assert no_doc.json()["detail"]["code"] == "missing_source_document"
 
     mismatch = client.put(
         "/api/academic/topics/0620",
-        json={"topics": [{"id": "x", "subject_code": "0625", "name": "Wrong subject"}]},
+        json={"topics": [{"id": "x", "subject_code": "0625", "name": "Wrong subject", "source_document_id": doc_id}]},
     )
     assert mismatch.status_code == 400
+    assert mismatch.json()["detail"]["code"] == "subject_mismatch"
+
+    unknown_doc = client.put(
+        "/api/academic/topics/0620",
+        json={"topics": [{"id": "0620-x", "subject_code": "0620", "name": "Unknown doc",
+                          "source_document_id": "00000000-0000-0000-0000-000000000000"}]},
+    )
+    assert unknown_doc.status_code == 400
+    assert unknown_doc.json()["detail"]["code"] == "unknown_source_document"
+
+    wrong_doc_subject = client.put(
+        "/api/academic/topics/0625",
+        json={"topics": [{"id": "0625-1", "subject_code": "0625", "name": "Chemistry topic",
+                          "source_document_id": doc_id}]},
+    )
+    assert wrong_doc_subject.status_code == 400
+    assert wrong_doc_subject.json()["detail"]["code"] == "document_subject_mismatch"
+
+    # Confirm reviewed topics: children are listed before parents, and a
+    # dangling parent reference is dropped.
+    confirmed = client.put(
+        "/api/academic/topics/0620",
+        json={"topics": [
+            {"id": "0620-1-1", "subject_code": "0620", "name": "Kinetic particle theory",
+             "parent_id": "0620-1", "source_document_id": doc_id},
+            {"id": "0620-1", "subject_code": "0620", "name": "The particulate nature of matter",
+             "parent_id": None, "source_document_id": doc_id},
+            {"id": "0620-2", "subject_code": "0620", "name": "Experimental techniques",
+             "parent_id": "does-not-exist", "source_document_id": doc_id},
+        ]},
+    )
+    assert confirmed.status_code == 200, confirmed.text
+    assert confirmed.json()["count"] == 3
 
     # Topics are readable per subject and travel with progress so mastery can
     # be shown with real syllabus names.
     listed = client.get("/api/academic/topics/0620")
     assert listed.status_code == 200
-    assert [t["name"] for t in listed.json()["topics"]] == ["The particulate nature of matter"]
+    topics = listed.json()["topics"]
+    assert [t["name"] for t in topics] == [
+        "The particulate nature of matter",
+        "Kinetic particle theory",
+        "Experimental techniques",
+    ]
+    assert topics[1]["parent_id"] == "0620-1"
+    assert topics[2]["parent_id"] is None
+    assert all(t["source_document_id"] == doc_id for t in topics)
     assert client.get("/api/academic/topics/9999").status_code == 404
     assert client.get("/api/academic/topics/0625").json()["topics"] == []
+
+    # The document is marked extracted with the confirmed count.
+    docs = client.get("/api/academic/syllabus").json()["documents"]
+    assert docs[0]["status"] == "topics_extracted"
+    assert docs[0]["topic_count"] == 3
 
     # Enrolled subject's topics are included in progress; unenrolled stay out.
     client.post("/api/academic/enrol", json={"subject_code": "0620"})
     progress = client.get("/api/academic/progress").json()
-    assert [t["id"] for t in progress["topics"]] == ["0620-01"]
+    assert [t["id"] for t in progress["topics"]] == ["0620-1", "0620-1-1", "0620-2"]
+
+
+def test_syllabus_documents_are_private_between_students(tmp_path) -> None:
+    secret = "unit-test-secret"
+    settings = Settings(_env_file=None, supabase_jwt_secret=secret,
+                        upload_dir=str(tmp_path / "uploads"))
+    app = create_app(settings)
+
+    def token(sub: str) -> str:
+        return jwt.encode({"sub": sub, "role": "authenticated", "aud": "authenticated",
+                           "exp": int(time.time()) + 600}, secret, algorithm="HS256")
+
+    alice = {"Authorization": f"Bearer {token('alice')}"}
+    bob = {"Authorization": f"Bearer {token('bob')}"}
+    with TestClient(app) as client:
+        upload = client.post(
+            "/api/academic/syllabus",
+            data={"subject_code": "0625"},
+            files={"file": ("physics.pdf", minimal_pdf(["1 Forces", "1.1 Motion"]), "application/pdf")},
+            headers=alice,
+        )
+        assert upload.status_code == 200, upload.text
+        doc_id = upload.json()["document"]["id"]
+
+        # Bob cannot list Alice's document or attach topics from it.
+        assert client.get("/api/academic/syllabus", headers=bob).json()["documents"] == []
+        steal = client.put(
+            "/api/academic/topics/0625",
+            json={"topics": [{"id": "0625-1", "subject_code": "0625", "name": "Forces",
+                              "source_document_id": doc_id}]},
+            headers=bob,
+        )
+        assert steal.status_code == 400
+        assert steal.json()["detail"]["code"] == "unknown_source_document"
+
+        # Alice can confirm topics from her own document.
+        ok = client.put(
+            "/api/academic/topics/0625",
+            json={"topics": [{"id": "0625-1", "subject_code": "0625", "name": "Forces",
+                              "source_document_id": doc_id}]},
+            headers=alice,
+        )
+        assert ok.status_code == 200
 
 
 def test_resolve_mistake_endpoint(client: TestClient) -> None:

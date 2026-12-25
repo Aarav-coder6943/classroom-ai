@@ -223,6 +223,51 @@ def test_set_topics_persists_every_topic() -> None:
     assert len(fresh.topics("0625")) == 2
 
 
+def test_syllabus_document_persists_and_hydrates_after_restart(tmp_path) -> None:
+    from teacher_agent.syllabus_repo import SyllabusRepository
+
+    db = FakeDB()
+    repo = SyllabusRepository(db=db)
+    doc_id = str(uuid.uuid4())
+    repo.add(
+        doc_id=doc_id,
+        owner_id=STUDENT_A,
+        subject_code="0620",
+        storage_path=str(tmp_path / f"{doc_id}.pdf"),
+        original_name="chem_syllabus.pdf",
+        page_count=12,
+    )
+    assert db.calls_to("syllabus_documents"), "upload must insert the document row"
+    assert repo.get(STUDENT_A, doc_id) is not None
+    assert repo.get(STUDENT_B, doc_id) is None
+    assert repo.documents(STUDENT_B) == []
+
+    repo.mark_extracted(STUDENT_A, doc_id, 4)
+    assert any(c[0] == "update" for c in db.calls_to("syllabus_documents")), "confirmation must update the row"
+
+    # Fresh instance (simulated restart) hydrates the same document.
+    fresh = SyllabusRepository(db=FakeDB({k: [dict(r) for r in v] for k, v in db.rows.items()}))
+    docs = fresh.documents(STUDENT_A)
+    assert len(docs) == 1
+    assert docs[0]["id"] == doc_id
+    assert docs[0]["status"] == "topics_extracted"
+    assert docs[0]["topic_count"] == 4
+    assert docs[0]["original_name"] == "chem_syllabus.pdf"
+    assert fresh.get(STUDENT_A, doc_id) is not None
+
+    # Dev identity (non-UUID) stays in memory only.
+    before = len(db.calls)
+    repo.add(
+        doc_id=str(uuid.uuid4()),
+        owner_id="dev-student",
+        subject_code="0620",
+        storage_path="var/x.pdf",
+        original_name="dev.pdf",
+        page_count=1,
+    )
+    assert len(db.calls) == before
+
+
 def test_dev_identity_never_touches_the_database() -> None:
     db = FakeDB()
     repo = AcademicRepository(db=db)

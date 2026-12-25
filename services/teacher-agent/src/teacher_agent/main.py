@@ -18,6 +18,7 @@ from .config import Settings, get_settings
 from .db import SupabaseDB
 from .memory import ConversationStore
 from .routers import academic, exam, health
+from .syllabus_repo import SyllabusRepository
 from .ws import classroom_websocket
 
 logger = logging.getLogger(__name__)
@@ -63,6 +64,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.settings = settings
     app.state.db = db
     app.state.academic = academic_repo
+    app.state.syllabus = SyllabusRepository(db=db)
     app.state.store = ConversationStore(academic=academic_repo, db=db)
     app.state.exam_sessions = {}
     app.state.exam_timers = {}

@@ -10,6 +10,7 @@ import {
   type MasteryRecord,
   type MistakeRecord,
   type RevisionRecommendation,
+  type SyllabusDocumentRecord,
 } from "@/lib/api";
 import {
   formatRecordDate,
@@ -22,6 +23,7 @@ import {
 } from "@/lib/progress";
 import AuthGate from "@/components/AuthGate";
 import AuthMenu from "@/components/AuthMenu";
+import SyllabusIngest from "@/components/SyllabusIngest";
 import ThemeToggle from "@/components/ThemeToggle";
 
 export default function ProgressPage() {
@@ -39,6 +41,7 @@ function errorMessage(err: unknown, fallback: string): string {
 function RecordRoom() {
   const [progress, setProgress] = useState<AcademicProgress | null>(null);
   const [catalog, setCatalog] = useState<AcademicSubject[]>([]);
+  const [documents, setDocuments] = useState<SyllabusDocumentRecord[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
@@ -47,9 +50,14 @@ function RecordRoom() {
 
   const refresh = useCallback(async () => {
     try {
-      const [record, subjects] = await Promise.all([api.progress(), api.subjects()]);
+      const [record, subjects, syllabus] = await Promise.all([
+        api.progress(),
+        api.subjects(),
+        api.syllabusDocuments(),
+      ]);
       setProgress(record);
       setCatalog(subjects.subjects);
+      setDocuments(syllabus.documents);
       setError(null);
     } catch (err) {
       setError(errorMessage(err, "Could not load your record."));
@@ -146,11 +154,13 @@ function RecordRoom() {
         <RecordBody
           progress={progress}
           catalog={catalog}
+          documents={documents}
           actionError={actionError}
           enrolling={enrolling}
           resolving={resolving}
           onEnrol={enrol}
           onResolve={resolve}
+          onSyllabusConfirmed={refresh}
         />
       )}
     </main>
@@ -160,19 +170,23 @@ function RecordRoom() {
 function RecordBody({
   progress,
   catalog,
+  documents,
   actionError,
   enrolling,
   resolving,
   onEnrol,
   onResolve,
+  onSyllabusConfirmed,
 }: {
   progress: AcademicProgress;
   catalog: AcademicSubject[];
+  documents: SyllabusDocumentRecord[];
   actionError: string | null;
   enrolling: string | null;
   resolving: string | null;
   onEnrol: (code: string) => void;
   onResolve: (id: string) => void;
+  onSyllabusConfirmed: () => void | Promise<void>;
 }) {
   const { open, resolved } = useMemo(() => splitMistakes(progress.mistakes), [progress.mistakes]);
   const mastery = useMemo(() => sortMastery(progress.mastery), [progress.mastery]);
@@ -274,6 +288,12 @@ function RecordBody({
           })}
         </div>
       </section>
+
+      <SyllabusIngest
+        subjects={subjectChoices}
+        documents={documents}
+        onConfirmed={onSyllabusConfirmed}
+      />
 
       <div className="mt-10 grid gap-8 lg:grid-cols-[minmax(0,1.55fr)_minmax(0,1fr)]">
         <div className="space-y-10">

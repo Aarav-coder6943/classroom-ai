@@ -111,6 +111,30 @@ export type AcademicProgress = {
   recommendations: RevisionRecommendation[];
 };
 
+export type SyllabusCandidate = {
+  number: string;
+  name: string;
+  id: string;
+  parent_id: string | null;
+};
+
+export type SyllabusDocumentRecord = {
+  id: string;
+  subject_code: string;
+  original_name: string;
+  status: "uploaded" | "processing" | "topics_extracted" | "failed" | (string & {});
+  topic_count: number;
+  created_at: string;
+};
+
+export type SyllabusUploadResult = {
+  document: SyllabusDocumentRecord;
+  page_count: number;
+  candidates: SyllabusCandidate[];
+  verification_required: boolean;
+  note: string;
+};
+
 export type ExamRestrictions = {
   require_fullscreen: boolean;
   webcam_monitoring: boolean;
@@ -196,6 +220,23 @@ export const api = {
       method: "POST",
       body: JSON.stringify({ mistake_id: mistakeId }),
     }),
+  uploadSyllabus: (subjectCode: string, file: File) => {
+    const form = new FormData();
+    form.append("subject_code", subjectCode);
+    form.append("file", file);
+    return request<SyllabusUploadResult>("/api/academic/syllabus", { method: "POST", body: form });
+  },
+  syllabusDocuments: (subjectCode?: string) =>
+    request<{ documents: SyllabusDocumentRecord[] }>(
+      subjectCode
+        ? `/api/academic/syllabus?subject_code=${encodeURIComponent(subjectCode)}`
+        : "/api/academic/syllabus",
+    ),
+  confirmTopics: (subjectCode: string, topics: TopicRecord[]) =>
+    request<{ ok: boolean; count: number }>(
+      `/api/academic/topics/${encodeURIComponent(subjectCode)}`,
+      { method: "PUT", body: JSON.stringify({ topics }) },
+    ),
 
   uploadPaper: (file: File) => {
     const form = new FormData();
