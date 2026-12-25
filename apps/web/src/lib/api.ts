@@ -1,3 +1,4 @@
+import { asExamSession, type RawExamSession, type SchemeDraft } from "./exam";
 import { getSessionToken } from "./supabase";
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://127.0.0.1:8000";
@@ -119,6 +120,8 @@ export type ExamRestrictions = {
   warn_before_end_seconds: number;
 };
 
+export type ExamQuestionPayload = { ref: string; marks: number; text: string };
+
 export type ExamSessionPayload = {
   id: string;
   title: string;
@@ -129,7 +132,9 @@ export type ExamSessionPayload = {
   started_at: string | null;
   ends_at: string | null;
   submitted_at: string | null;
+  break_seconds_used: number;
   answers: Record<string, string>;
+  questions: ExamQuestionPayload[];
   events: { type: string; detail: string; question_ref: string | null; at: string }[];
   timer?: {
     remaining_seconds: number;
@@ -137,6 +142,7 @@ export type ExamSessionPayload = {
     warning_due: boolean;
     ends_at: string | null;
   };
+  report?: ExamReport | null;
 };
 
 export type ExamReport = {
@@ -196,18 +202,27 @@ export const api = {
     form.append("file", file);
     return request<PaperUpload>("/api/exam/papers", { method: "POST", body: form });
   },
-  createExamSession: (payload: {
+  createExamSession: async (payload: {
     title: string;
     subject_code: string;
     duration_seconds: number;
     restrictions: Partial<ExamRestrictions>;
     paper_document_id?: string | null;
+    questions?: { ref: string; marks?: number; text?: string }[];
   }) =>
-    request<ExamSessionPayload>("/api/exam/sessions", {
+    asExamSession(
+      await request<RawExamSession>("/api/exam/sessions", {
+        method: "POST",
+        body: JSON.stringify(payload),
+      }),
+    ),
+  getExamSession: async (id: string) =>
+    asExamSession(await request<RawExamSession>(`/api/exam/sessions/${id}`)),
+  uploadMarkScheme: (id: string, schemes: SchemeDraft[]) =>
+    request<{ ok: boolean; questions: number }>(`/api/exam/sessions/${id}/mark-scheme`, {
       method: "POST",
-      body: JSON.stringify(payload),
+      body: JSON.stringify({ schemes }),
     }),
-  getExamSession: (id: string) => request<ExamSessionPayload>(`/api/exam/sessions/${id}`),
   startExamSession: (id: string) =>
     request<{ ok: boolean; state: string; remaining_seconds: number; ends_at: string | null }>(
       `/api/exam/sessions/${id}/start`,

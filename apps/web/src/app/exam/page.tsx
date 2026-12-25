@@ -10,6 +10,11 @@ import {
   type ExamSessionPayload,
   type PaperUpload,
 } from "@/lib/api";
+import {
+  parseQuestionRefs,
+  validateMarkScheme,
+  type SchemePointDraft,
+} from "@/lib/exam";
 import { useSessionStore } from "@/stores/sessionStore";
 import AuthGate from "@/components/AuthGate";
 import AuthMenu from "@/components/AuthMenu";
@@ -25,7 +30,7 @@ const DEFAULT_RESTRICTIONS: ExamRestrictions = {
   warn_before_end_seconds: 120,
 };
 
-type Phase = "setup" | "running" | "done" | "error";
+type Phase = "setup" | "running" | "done";
 
 // ---------------------------------------------------------------------------
 // Webcam (opt-in, privacy-conscious): frames are never uploaded — only a
@@ -72,21 +77,47 @@ function useWebcam(enabled: boolean) {
 function SetupForm({ onStart }: { onStart: (session: ExamSessionPayload) => void }) {
   const subjects = useSessionStore((s) => s.subjects);
   const enrolled = useSessionStore((s) => s.enrolled);
+  const setSubjects = useSessionStore((s) => s.setSubjects);
   const [title, setTitle] = useState("");
   const [subject, setSubject] = useState(enrolled[0] ?? "0620");
   const [minutes, setMinutes] = useState(75);
   const [restrictions, setRestrictions] = useState<ExamRestrictions>(DEFAULT_RESTRICTIONS);
   const [paper, setPaper] = useState<PaperUpload | null>(null);
   const [uploading, setUploading] = useState(false);
+  const [questionRefsInput, setQuestionRefsInput] = useState("1, 2, 3, 4, 5, 6, 7");
+  const [pointsByRef, setPointsByRef] = useState<Record<string, SchemePointDraft[]>>({});
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+
+  // The subject registry is filled on the landing page; load it here when the
+  // exam page is opened directly.
+  useEffect(() => {
+    if (subjects.length) return;
+    api
+      .subjects()
+      .then((res) => setSubjects(res.subjects, res.enrolled))
+      .catch(() => null);
+  }, [subjects.length, setSubjects]);
+
+  const questionRefs = parseQuestionRefs(questionRefsInput);
 
   const upload = async (file: File | null) => {
     if (!file) return;
     setUploading(true);
     setError(null);
     try {
-      setPaper(await api.uploadPaper(file));
+      const result = await api.uploadPaper(file);
+      setPaper(result);
+      // Detected fields are suggestions to confirm, never silent facts.
+      if (result.detected.question_refs.length) {
+        setQuestionRefsInput(result.detected.question_refs.join(", "));
+      }
+      if (result.detected.title) {
+        setTitle((current) => current.trim() || result.detected.title || "");
+      }
+      if (result.detected.duration_minutes) {
+        setMinutes(result.detected.duration_minutes);
+      }
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "Upload failed.");
     } finally {
@@ -96,17 +127,28 @@ function SetupForm({ onStart }: { onStart: (session: ExamSessionPayload) => void
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
-    setBusy(true);
     setError(null);
+    const { error: schemeError, schemes } = validateMarkScheme(questionRefs, pointsByRef);
+    if (schemeError) {
+      setError(schemeError);
+      return;
+    }
+    setBusy(true);
     try {
-      const session = await api.createExamSession({
+      const created = await api.createExamSession({
         title: title.trim() || "Practice paper",
         subject_code: subject,
         duration_seconds: Math.round(minutes * 60),
         restrictions,
         paper_document_id: paper?.document_id ?? null,
+        questions: questionRefs.map((ref) => ({ ref, marks: 0, text: "" })),
       });
-      onStart(session);
+      if (schemes.length > 0) {
+        await api.uploadMarkScheme(created.id, schemes);
+      }
+      // The server-authoritative clock starts here, not in the browser.
+      const started = await api.startExamSession(created.id);
+      onStart({ ...created, state: started.state, ends_at: started.ends_at });
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "Could not create the exam session.");
     } finally {
@@ -197,7 +239,23 @@ function SetupForm({ onStart }: { onStart: (session: ExamSessionPayload) => void
             </p>
           </dl>
         )}
+        <label className="mt-4 block">
+          <span className="label">Question numbers</span>
+          <input
+            className="field"
+            value={questionRefsInput}
+            onChange={(e) => setQuestionRefsInput(e.target.value)}
+            placeholder="1, 2, 3, 4"
+            aria-describedby="question-refs-help"
+          />
+          <span id="question-refs-help" className="mt-1 block text-xs" style={{ color: "var(--text-mute)" }}>
+            The questions you will answer, one per tab. An uploaded paper prefills this list — check it
+            before starting.
+          </span>
+        </label>
       </section>
+
+      <MarkSchemeEditor refs={questionRefs} pointsByRef={pointsByRef} onChange={setPointsByRef} />
 
       <section className="panel p-5">
         <h2 className="display text-lg">Conditions</h2>
@@ -235,9 +293,179 @@ function SetupForm({ onStart }: { onStart: (session: ExamSessionPayload) => void
       )}
 
       <button type="submit" className="btn btn-primary" disabled={busy} style={{ padding: "0.7rem 1.6rem" }}>
-        {busy ? "Creating…" : "Create exam session →"}
+        {busy ? "Starting the clock…" : "Create exam session →"}
       </button>
     </form>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Mark scheme editor — marks come only from points the user enters here.
+// ---------------------------------------------------------------------------
+
+const KIND_OPTIONS: { value: SchemePointDraft["kind"]; label: string }[] = [
+  { value: "text", label: "Contains" },
+  { value: "numeric", label: "Number" },
+  { value: "regex", label: "Pattern" },
+];
+
+function valuePlaceholder(kind: SchemePointDraft["kind"]): string {
+  if (kind === "numeric") return "Accepted value, e.g. 6.02e23";
+  if (kind === "regex") return "Regular expression, e.g. avo.*constant";
+  return "Key idea, e.g. Avogadro's constant";
+}
+
+function MarkSchemeEditor({
+  refs,
+  pointsByRef,
+  onChange,
+}: {
+  refs: string[];
+  pointsByRef: Record<string, SchemePointDraft[]>;
+  onChange: (next: Record<string, SchemePointDraft[]>) => void;
+}) {
+  const setPoints = (ref: string, points: SchemePointDraft[]) =>
+    onChange({ ...pointsByRef, [ref]: points });
+
+  return (
+    <section className="panel p-5" aria-labelledby="scheme-heading">
+      <h2 id="scheme-heading" className="display text-lg">
+        Mark scheme{" "}
+        <span className="text-sm font-normal" style={{ color: "var(--text-mute)" }}>
+          optional
+        </span>
+      </h2>
+      <p className="mt-1 text-sm leading-relaxed" style={{ color: "var(--text-mute)" }}>
+        Marks are awarded only against points you enter here — nothing is guessed. Add one point per
+        mark-worthy answer idea. <strong style={{ color: "var(--text-soft)" }}>Contains</strong> looks
+        for a phrase inside the answer, <strong style={{ color: "var(--text-soft)" }}>Number</strong>{" "}
+        matches an answer that is only a value (within the tolerance), and{" "}
+        <strong style={{ color: "var(--text-soft)" }}>Pattern</strong> matches a regular expression.
+        Questions with no points are submitted unscored.
+      </p>
+
+      {refs.length === 0 ? (
+        <p className="mt-3 text-sm" style={{ color: "var(--text-soft)" }}>
+          List the question numbers above to add marking points.
+        </p>
+      ) : (
+        <div className="mt-3 space-y-4">
+          {refs.map((ref) => {
+            const points = pointsByRef[ref] ?? [];
+            return (
+              <div key={ref} className="border-t pt-3" style={{ borderColor: "var(--line)" }}>
+                <div className="flex items-center justify-between gap-3">
+                  <strong className="text-sm">Question {ref}</strong>
+                  <button
+                    type="button"
+                    className="btn"
+                    style={{ padding: "0.25rem 0.65rem", fontSize: "0.75rem" }}
+                    onClick={() =>
+                      setPoints(ref, [...points, { kind: "text", value: "", tolerance: 0, marks: 1 }])
+                    }
+                  >
+                    Add point
+                  </button>
+                </div>
+                {points.length === 0 ? (
+                  <p className="mt-1.5 text-xs" style={{ color: "var(--text-mute)" }}>
+                    No marking points yet.
+                  </p>
+                ) : (
+                  <ul className="mt-2 space-y-2">
+                    {points.map((p, i) => (
+                      <li key={i} className="flex flex-wrap items-center gap-2">
+                        <select
+                          className="field"
+                          aria-label={`Question ${ref} point ${i + 1} match kind`}
+                          style={{ width: "7.2rem" }}
+                          value={p.kind}
+                          onChange={(e) =>
+                            setPoints(
+                              ref,
+                              points.map((item, j) =>
+                                j === i ? { ...item, kind: e.target.value as SchemePointDraft["kind"] } : item,
+                              ),
+                            )
+                          }
+                        >
+                          {KIND_OPTIONS.map((k) => (
+                            <option key={k.value} value={k.value}>
+                              {k.label}
+                            </option>
+                          ))}
+                        </select>
+                        <input
+                          className="field"
+                          aria-label={`Question ${ref} point ${i + 1} value`}
+                          placeholder={valuePlaceholder(p.kind)}
+                          style={{ flex: "1 1 11rem", minWidth: "8rem" }}
+                          value={p.value}
+                          onChange={(e) =>
+                            setPoints(
+                              ref,
+                              points.map((item, j) => (j === i ? { ...item, value: e.target.value } : item)),
+                            )
+                          }
+                        />
+                        {p.kind === "numeric" && (
+                          <input
+                            className="field"
+                            type="number"
+                            min={0}
+                            step="any"
+                            aria-label={`Question ${ref} point ${i + 1} tolerance`}
+                            placeholder="±"
+                            title="Accepted difference from the value"
+                            style={{ width: "4.4rem" }}
+                            value={p.tolerance}
+                            onChange={(e) =>
+                              setPoints(
+                                ref,
+                                points.map((item, j) =>
+                                  j === i ? { ...item, tolerance: Number(e.target.value) || 0 } : item,
+                                ),
+                              )
+                            }
+                          />
+                        )}
+                        <input
+                          className="field"
+                          type="number"
+                          min={0.5}
+                          step={0.5}
+                          aria-label={`Question ${ref} point ${i + 1} marks`}
+                          title="Marks"
+                          style={{ width: "4.2rem" }}
+                          value={p.marks}
+                          onChange={(e) =>
+                            setPoints(
+                              ref,
+                              points.map((item, j) =>
+                                j === i ? { ...item, marks: Number(e.target.value) || 0 } : item,
+                              ),
+                            )
+                          }
+                        />
+                        <button
+                          type="button"
+                          className="btn"
+                          style={{ padding: "0.3rem 0.55rem", fontSize: "0.75rem" }}
+                          aria-label={`Remove question ${ref} point ${i + 1}`}
+                          onClick={() => setPoints(ref, points.filter((_, j) => j !== i))}
+                        >
+                          Remove
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+            );
+          })}
+        </div>
+      )}
+    </section>
   );
 }
 
@@ -259,12 +487,14 @@ function Runner({
   const [answers, setAnswers] = useState<Record<string, string>>(() =>
     Object.fromEntries(Object.entries(session.answers)),
   );
-  const [questionRefs, setQuestionRefs] = useState<string[]>(() =>
-    session.timer && Object.keys(session.answers).length
-      ? Object.keys(session.answers)
-      : ["1", "2", "3", "4", "5", "6", "7"],
-  );
+  const [questionRefs] = useState<string[]>(() => {
+    if (session.questions.length > 0) return session.questions.map((q) => q.ref);
+    const answered = Object.keys(session.answers);
+    if (answered.length > 0) return answered;
+    return ["1", "2", "3", "4", "5", "6", "7"];
+  });
   const [activeQ, setActiveQ] = useState(questionRefs[0]);
+  const activeQuestion = session.questions.find((q) => q.ref === activeQ);
   const [events, setEvents] = useState<{ at: string; type: string; detail: string }[]>([]);
   const [fullscreen, setFullscreen] = useState(true);
   const [warned, setWarned] = useState(false);
@@ -491,6 +721,11 @@ function Runner({
               </button>
             ))}
           </div>
+          {activeQuestion?.text && (
+            <p className="mt-3 text-sm leading-relaxed" style={{ color: "var(--text-soft)" }}>
+              {activeQuestion.text}
+            </p>
+          )}
           <label className="mt-4 block flex-1">
             <span className="label">Your answer to question {activeQ}</span>
             <textarea
