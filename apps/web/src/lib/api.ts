@@ -60,6 +60,56 @@ export type Health = {
 
 export type AcademicSubject = { code: string; board: string; title: string; description: string };
 
+export type TopicRecord = {
+  id: string;
+  subject_code: string;
+  name: string;
+  parent_id: string | null;
+  source_document_id: string | null;
+};
+
+export type MasteryRecord = {
+  student_id: string;
+  topic_id: string;
+  score: number;
+  attempts: number;
+  correct_streak: number;
+  last_practised_at: string | null;
+  updated_at: string;
+};
+
+export type MistakeRecord = {
+  id: string;
+  student_id: string;
+  subject_code: string;
+  topic_id: string | null;
+  source: string;
+  source_id: string | null;
+  question_ref: string | null;
+  summary: string;
+  diagnosis: string | null;
+  occurred_at: string;
+  resolved: boolean;
+};
+
+export type RevisionRecommendation = {
+  topic_id: string;
+  subject_code: string;
+  topic_name: string;
+  priority: number;
+  reason: string;
+};
+
+export type AcademicProgress = {
+  student_id: string;
+  subjects: AcademicSubject[];
+  topics: TopicRecord[];
+  mastery: MasteryRecord[];
+  mistakes: MistakeRecord[];
+  notes: string[];
+  recommendations: RevisionRecommendation[];
+};
+
 export type ExamRestrictions = {
   require_fullscreen: boolean;
   webcam_monitoring: boolean;
@@ -132,14 +182,14 @@ export const api = {
       method: "POST",
       body: JSON.stringify({ subject_code: subjectCode }),
     }),
-  progress: () =>
-    request<{
-      subjects: AcademicSubject[];
-      mastery: { topic_id: string; score: number }[];
-      mistakes: { id: string; summary: string; diagnosis: string | null; resolved: boolean }[];
-      notes: string[];
-      recommendations: { topic_name: string; reason: string; priority: number }[];
-    }>("/api/academic/progress"),
+  progress: () => request<AcademicProgress>("/api/academic/progress"),
+  topics: (subjectCode: string) =>
+    request<{ subject_code: string; topics: TopicRecord[] }>(`/api/academic/topics/${subjectCode}`),
+  resolveMistake: (mistakeId: string) =>
+    request<{ ok: boolean }>("/api/academic/mistakes/resolve", {
+      method: "POST",
+      body: JSON.stringify({ mistake_id: mistakeId }),
+    }),
 
   uploadPaper: (file: File) => {
     const form = new FormData();

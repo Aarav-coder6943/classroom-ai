@@ -65,7 +65,10 @@ export default function HomePage() {
             available whenever you are.
           </p>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center justify-end gap-2">
+          <Link href="/progress" className="btn" style={{ padding: "0.35rem 0.85rem", fontSize: "0.8rem" }}>
+            Your record
+          </Link>
           <AuthMenu />
           <ThemeToggle />
         </div>

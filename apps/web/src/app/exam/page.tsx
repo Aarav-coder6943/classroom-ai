@@ -12,6 +12,7 @@ import {
 } from "@/lib/api";
 import { useSessionStore } from "@/stores/sessionStore";
 import AuthGate from "@/components/AuthGate";
+import AuthMenu from "@/components/AuthMenu";
 import ThemeToggle from "@/components/ThemeToggle";
 import { formatDuration, clockLabel } from "@classroom/shared";
 
@@ -657,7 +658,13 @@ function ExamRoom() {
             The teacher does not teach during a paper. She keeps time, logs events and marks afterwards.
           </p>
         </div>
-        <ThemeToggle />
+        <div className="flex flex-wrap items-center justify-end gap-2">
+          <Link href="/progress" className="btn" style={{ padding: "0.3rem 0.7rem", fontSize: "0.78rem" }}>
+            Your record
+          </Link>
+          <AuthMenu />
+          <ThemeToggle />
+        </div>
       </header>
 
       <div className="mx-auto w-full max-w-5xl">

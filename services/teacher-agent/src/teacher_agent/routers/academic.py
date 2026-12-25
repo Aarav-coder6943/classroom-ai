@@ -57,15 +57,35 @@ async def enrol(
 @router.get("/progress")
 async def progress(request: Request, identity: Identity = Depends(require_identity)) -> dict:
     repo = _repo(request)
+    enrolled = repo.enrolled_subjects(identity.sub)
+    # Topics are attached only from uploaded official syllabus documents, so
+    # this is simply every topic the student's subjects actually have.
+    topics = [t.model_dump(mode="json") for code in (s.code for s in enrolled) for t in repo.topics(code)]
     return {
         "student_id": identity.sub,
-        "subjects": [s.model_dump() for s in repo.enrolled_subjects(identity.sub)],
+        "subjects": [s.model_dump() for s in enrolled],
+        "topics": topics,
         "mastery": [m.model_dump(mode="json") for m in repo.mastery(identity.sub).values()],
         "mistakes": [m.model_dump(mode="json") for m in repo.mistakes(identity.sub)],
         "notes": repo.notes(identity.sub),
         "recommendations": [
             r.model_dump(mode="json") for r in repo.recommendations(identity.sub)
         ],
+    }
+
+
+@router.get("/topics/{subject_code}")
+async def list_topics(
+    subject_code: str,
+    request: Request,
+    identity: Identity = Depends(require_identity),
+) -> dict:
+    """Syllabus topics currently attached to a subject (possibly none)."""
+    if subject_code not in KNOWN_SUBJECTS:
+        raise HTTPException(status_code=404, detail={"code": "unknown_subject", "message": "unknown subject code"})
+    return {
+        "subject_code": subject_code,
+        "topics": [t.model_dump(mode="json") for t in _repo(request).topics(subject_code)],
     }
 
 

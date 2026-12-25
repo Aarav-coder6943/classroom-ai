@@ -72,6 +72,36 @@ def test_topics_attach_only_when_explicitly_supplied(client: TestClient) -> None
     )
     assert mismatch.status_code == 400
 
+    # Topics are readable per subject and travel with progress so mastery can
+    # be shown with real syllabus names.
+    listed = client.get("/api/academic/topics/0620")
+    assert listed.status_code == 200
+    assert [t["name"] for t in listed.json()["topics"]] == ["The particulate nature of matter"]
+    assert client.get("/api/academic/topics/9999").status_code == 404
+    assert client.get("/api/academic/topics/0625").json()["topics"] == []
+
+    # Enrolled subject's topics are included in progress; unenrolled stay out.
+    client.post("/api/academic/enrol", json={"subject_code": "0620"})
+    progress = client.get("/api/academic/progress").json()
+    assert [t["id"] for t in progress["topics"]] == ["0620-01"]
+
+
+def test_resolve_mistake_endpoint(client: TestClient) -> None:
+    assert client.post("/api/academic/mistakes/resolve", json={"mistake_id": "nope"}).status_code == 404
+
+    # Record a mistake through the repository that backs this app, then resolve it.
+    from academic_engine.models import Mistake
+
+    repo = client.app.state.academic  # type: ignore[attr-defined]
+    repo.add_mistake(Mistake(id="m-1", student_id="dev-student", subject_code="0620", source="lesson", summary="Forgot units"))
+    progress = client.get("/api/academic/progress").json()
+    assert [m["id"] for m in progress["mistakes"]] == ["m-1"]
+    assert progress["mistakes"][0]["resolved"] is False
+
+    resolved = client.post("/api/academic/mistakes/resolve", json={"mistake_id": "m-1"})
+    assert resolved.status_code == 200
+    assert client.get("/api/academic/progress").json()["mistakes"][0]["resolved"] is True
+
 
 # -- examination --------------------------------------------------------
 

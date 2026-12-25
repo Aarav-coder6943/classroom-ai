@@ -314,6 +314,9 @@ function ClassroomRoom() {
           <span className="chip">
             {context?.topic_name ?? (context?.weak_topics?.length ? `Review: ${context.weak_topics[0]}` : "no topic yet")}
           </span>
+          <Link href="/progress" className="btn" style={{ padding: "0.3rem 0.7rem", fontSize: "0.78rem" }}>
+            Your record
+          </Link>
           <AuthMenu />
           <ThemeToggle />
         </div>
