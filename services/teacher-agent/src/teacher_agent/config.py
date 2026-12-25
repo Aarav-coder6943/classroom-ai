@@ -32,13 +32,11 @@ class Settings(BaseSettings):
     gemini_api_key: str = ""
     gemini_base_url: str = "https://generativelanguage.googleapis.com/v1beta"
     model_reasoning: str = "gemini-2.5-flash"
-    model_fast: str = "gemini-2.5-flash-lite"
 
     # auth
     supabase_url: str = ""
     supabase_jwt_secret: str = ""
     supabase_service_role_key: str = ""  # server-side only; enables persistence
-    session_token_secret: str = ""
 
     # teacher identity
     teacher_name: str = "Ms. Priya Sharma"

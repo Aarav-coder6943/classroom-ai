@@ -35,13 +35,13 @@ Recognition is the browser's `SpeechRecognition` (cloud STT with no key of ours)
 
 ### 5. Avatars: procedural rig first, VRM loader later — same props
 
-`TeacherAvatar` is built from three.js primitives (no external model asset): breathing, blinking, gaze, speech-driven mouth, and 8 procedural gestures defined as keyframe timelines. A VRM model can replace the mesh behind the same `lipSync`/`gesture`/`lookAt` props without touching app code.
+`TeacherAvatar` is built from three.js primitives (no external model asset): breathing, blinking, gaze, speech-driven mouth, 8 procedural gestures defined as keyframe timelines, and 7 blended facial expressions mapped from active gestures and speech (with an optional explicit `expression` prop). A VRM model can replace the mesh behind the same `lipSync`/`gesture`/`lookAt`/`expression` props without touching app code (the VRM loader is not installed; see docs/external-services.md).
 
 - **Why:** works offline, zero license questions, no asset pipeline; the interesting behaviour (lip sync, gesture scheduling) is independent of the mesh.
 
 ### 6. Whiteboard: structured typed commands, not drawing prose
 
-The model calls tools (`write_equation`, `plot_graph`, `draw_diagram`, `highlight`, `erase`, `clear`); the server validates them into a **discriminated union** mirrored in TypeScript (`packages/whiteboard`) and the client renders deterministically: KaTeX for equations, the shared expression engine for graphs (real sampled points, broken at asymptotes), SVG for diagrams. A `protocol.parity.test.ts` fails if an event or default exists on one side only.
+The model calls tools (`write_equation`, `plot_graph`, `draw_diagram`, `highlight`, `erase`, `clear`); the server validates them into a **discriminated union** mirrored in TypeScript (`packages/whiteboard`) and the client renders deterministically: KaTeX for equations, the shared expression engine for graphs (real sampled points, broken at asymptotes), SVG for diagrams. Content commands carry an `animate` flag (default `true`) that the client honours together with `prefers-reduced-motion`; reveal/draw/stagger timing lives in `packages/whiteboard/src/motion.ts` so it is unit-tested. A `protocol.parity.test.ts` fails if an event or default exists on one side only.
 
 - **Rejected:** letting the model emit HTML/SVG/JSON blobs (unrenderable errors, injection surface, no testable contract); Excalidraw as the *teacher's* layer (it is the **student's scratch pad** — layered separately, lazy-loaded).
 

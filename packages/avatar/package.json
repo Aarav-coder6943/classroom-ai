@@ -8,7 +8,6 @@
   "peerDependencies": {
     "react": "^19",
     "three": ">=0.160",
-    "@react-three/fiber": ">=9",
-    "@pixiv/three-vrm": ">=3"
+    "@react-three/fiber": ">=9"
   }
 }

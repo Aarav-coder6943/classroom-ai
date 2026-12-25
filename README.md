@@ -8,36 +8,43 @@ Self-study outside school hours has no tutor: no one to explain a failed past-pa
 
 ## Status
 
-Implemented and tested today (see [CHANGELOG.md](CHANGELOG.md)):
+Implemented and tested on the current tree (see [CHANGELOG.md](CHANGELOG.md)):
 
 | Area | State |
 | --- | --- |
-| Classroom WS protocol (streaming, tools, interruption, gestures, whiteboard) | ✅ working, 58 backend tests |
-| Gemini streaming adapter (provider-agnostic interface) | ✅ working with `GEMINI_API_KEY`; honest `provider_not_configured` error without it |
+| Accounts: Supabase email/password auth, auth gate on every room, auth menu, sign-out | ✅ working with a Supabase project |
+| Your record (`/progress`): enrolled subjects, revision priorities, mastery bars with real topic names, mistakes (open/resolved), lesson notes | ✅ permission-scoped to the signed-in student and persisted in Supabase |
+| Official syllabus ingestion: upload PDF → review heuristic candidates → confirm topics with provenance | ✅ working; topics can only come from an uploaded document owned by the student |
+| Classroom WS protocol (streaming, tools, interruption, gestures, whiteboard) | ✅ working, 90 backend tests |
+| Gemini streaming adapter (provider-agnostic interface) | ✅ working with a server-side `GEMINI_API_KEY`; honest `provider_not_configured` error without it |
 | Browser voice: Web Speech STT + SpeechSynthesis TTS + barge-in | ✅ working in Chromium browsers (typed fallback elsewhere) |
-| 3D teacher: lip-sync, blinking, gaze, 8 procedural gestures | ✅ working, driven by real speech timing |
-| Whiteboard: KaTeX equations, real sampled graphs, diagrams, Excalidraw scratch pad | ✅ working |
+| 3D teacher: lip-sync, blinking, gaze, 8 procedural gestures, 7 blended facial expressions | ✅ working, driven by real speech timing and gesture events |
+| Whiteboard: KaTeX equations, real sampled graphs, diagrams, motion (reveal / curve draw / staggered shapes / highlight / erase), Excalidraw scratch pad | ✅ working; honours the teacher's `animate` flag and `prefers-reduced-motion` |
 | Examination mode: server-authoritative timer, breaks, events, answers, fullscreen, opt-in webcam | ✅ working end-to-end |
-| Marking engine (point matching against an uploaded mark scheme) | ✅ tested; needs your official mark scheme PDF/JSON to score |
+| Marking engine + in-page mark-scheme editor (Contains / Number ± tolerance / Pattern, marks per point) | ✅ working; scoring requires your official mark scheme to be uploaded for the paper |
 | Academic engine: mastery model, weak-topic recommendations | ✅ tested |
-| Supabase schema + RLS migrations | ✅ written (`supabase/migrations/`); needs a Supabase project to apply |
-| Real AI replies | ⏳ needs `GEMINI_API_KEY` (server-side only) |
-| Persistent accounts / cross-device history | ⏳ needs a Supabase project |
-| LiveKit transports, VRM avatar models, Piper TTS | ⏳ optional; documented in [docs/external-services.md](docs/external-services.md) |
+| Supabase schema + RLS migrations | ✅ applied (`supabase/migrations/0001…0004`); every table is protected by row-level security |
+| LiveKit transports, VRM avatar models, Piper TTS | ⏳ optional, not installed; documented in [docs/external-services.md](docs/external-services.md) |
 
-No AI response is ever faked. No API key is ever exposed to the browser.
+No AI response is ever faked. No API key is ever exposed to the browser. Syllabus
+topics and mark schemes come only from documents the student uploads.
 
 ## Architecture
 
 ```
 apps/web          Next.js 16 + React 19 + Tailwind 4 + Zustand (TypeScript)
+                    /            landing room picker
+                    /auth        sign in / sign up
+                    /classroom   live lesson: 3D teacher, whiteboard, transcript, voice
+                    /exam        invigilated paper: setup, runner, report, mark-scheme editor
+                    /progress    record: subjects, syllabus upload, mastery, mistakes, notes
 packages/shared     WebSocket protocol mirror (zod) + utilities  — contract-tested against Python
-packages/whiteboard command schemas + math engine (expression compiler, graph sampling)
-packages/avatar     lip-sync driver, gesture engine, procedural 3D teacher (three.js / R3F)
-services/teacher-agent   FastAPI: WS classroom, Gemini adapter, exam + academic routers
+packages/whiteboard command schemas (Python-mirrored) + math engine + motion timing
+packages/avatar     lip-sync driver, gesture engine, facial expressions, procedural 3D teacher
+services/teacher-agent   FastAPI: WS classroom, Gemini adapter, exam + academic routers, auth, Supabase persistence
 services/exam-engine     timer, PDF paper extraction, marking (pure library)
-services/academic-engine subjects registry (0606/0620/0625), mastery, recommendations
-supabase/migrations      PostgreSQL schema + row-level security
+services/academic-engine subjects registry (0606/0620/0625), mastery, recommendations, syllabus PDF extraction
+supabase/migrations      PostgreSQL schema + row-level security (0001_core … 0004_rls)
 ```
 
 Design decisions (and rejected alternatives) are recorded in [docs/architecture.md](docs/architecture.md).
@@ -69,15 +76,15 @@ For a keyless local demo, set `DEV_AUTH_BYPASS=1` and `NEXT_PUBLIC_DEV_AUTH_BYPA
 ### Tests
 
 ```bash
-npm run test:web     # 32 tests: protocol parity, whiteboard math, lip sync, gestures
-npm run test:api     # 58 tests: agent loop, timer, marking, PDF, auth, HTTP+WS API
+npm run test:web     # 78 tests: protocol parity, whiteboard math + motion, lip sync, gestures, expressions, exam, progress, syllabus, board store
+npm run test:api     # 90 tests: agent loop, timer, marking, PDF + syllabus extraction, auth, persistence, HTTP+WS API
 npm run typecheck    # strict TS across all four TS projects
 npm run build        # production Next.js build
 ```
 
 ## Database
 
-Apply `supabase/migrations/0001_core.sql` … `0004_rls.sql` in order (Supabase SQL editor or `supabase db push`). RLS default: a student sees only their own rows; syllabus topics are writable only by the service role, because **topics come only from uploaded official documents** — the app never invents syllabus specs or mark schemes.
+Apply `supabase/migrations/0001_core.sql` … `0004_rls.sql` in order (Supabase SQL editor or `supabase db push`). RLS default: a student sees only their own rows (`students`, `mistakes`, `topic_mastery`, `lesson_notes`, `student_enrolments`, exam sessions, `syllabus_documents`); syllabus topics are readable reference data writable only by the service role, because **topics come only from uploaded official documents** — the app never invents syllabus specs or mark schemes. Uploaded PDFs are stored under `UPLOAD_DIR` (default `var/uploads`), so mount persistent storage when deploying.
 
 ## Deployment
 

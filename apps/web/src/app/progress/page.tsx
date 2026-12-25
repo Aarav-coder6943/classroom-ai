@@ -231,7 +231,8 @@ function RecordBody({
             <p className="text-sm font-semibold">Nothing recorded yet</p>
             <p className="mt-1 text-sm leading-relaxed" style={{ color: "var(--text-soft)" }}>
               Start a lesson or sit a paper — mistakes, notes and topic mastery build up here
-              automatically.
+              automatically. Add an official syllabus below first so mastery is tracked against
+              real topics.
             </p>
           </div>
           <div className="flex flex-wrap gap-2">
@@ -241,6 +242,9 @@ function RecordBody({
             <Link href="/exam" className="btn" style={{ padding: "0.45rem 0.95rem", fontSize: "0.82rem" }}>
               Take a paper
             </Link>
+            <a href="#syllabus-heading" className="btn" style={{ padding: "0.45rem 0.95rem", fontSize: "0.82rem" }}>
+              Add a syllabus
+            </a>
           </div>
         </div>
       )}

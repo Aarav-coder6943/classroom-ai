@@ -21,8 +21,8 @@ Status and roadmap live in `README.md` (status table) and `CHANGELOG.md`.
 npm install                # never pnpm/yarn here (lockfile is package-lock.json)
 uv sync --all-packages     # plain `uv sync` skips workspace members
 npm run typecheck          # 4 TS projects, must stay clean
-npm run test:web           # 32 vitest tests (protocol parity, math, viseme, gestures)
-npm run test:api           # 58 pytest tests
+npm run test:web           # 78 vitest tests (protocol, math, motion, viseme, gestures, expressions, exam, progress, syllabus, board store)
+npm run test:api           # 90 pytest tests
 npm run build              # production build; turbopack.root must stay = repo root
 uv run --directory services/teacher-agent uvicorn teacher_agent.main:app --reload
 npm run dev
@@ -38,8 +38,8 @@ npm run dev
   `provider_not_configured` error — never a scripted reply in product code.
   (A scripted `FakeProvider` in tests is test infrastructure, not product behavior.)
 - **No secrets in the frontend.** Only `NEXT_PUBLIC_*` values reach the browser;
-  `GEMINI_API_KEY`, `SUPABASE_SERVICE_ROLE_KEY`, `SUPABASE_JWT_SECRET`,
-  `SESSION_TOKEN_SECRET` stay server-side. `.env` is gitignored; `.env.example` is not.
+  `GEMINI_API_KEY`, `SUPABASE_SERVICE_ROLE_KEY`, `SUPABASE_JWT_SECRET` stay
+  server-side. `.env` is gitignored; `.env.example` is not.
 - **Exam timer is server-authoritative** (monotonic clock; breaks credit back only
   `break_limit_seconds` total). The invigilator personality must never teach.
 - **Webcam monitoring is opt-in and local** — frames never upload; only
@@ -69,4 +69,4 @@ headings, no generic AI aesthetics, all interaction states real
 
 Any change to the agent loop, timer, protocol, math engine, or lip sync must land
 with its tests updated; run `npm run typecheck && npm run test:web && npm run test:api`
-before committing (counts: 32 + 58 as of v0.1.0).
+before committing (counts: 78 web + 90 backend as of the current tree; update this line when they change).

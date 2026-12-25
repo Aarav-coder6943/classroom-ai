@@ -13,7 +13,7 @@ Everything the platform depends on, what it costs, and what happens when it is a
 | Cost | Free tier available for hobby use (rate-limited); pay-as-you-go beyond it. Check current limits at https://ai.google.dev/pricing |
 | Without it | The teacher replies with an explicit `provider_not_configured` error (tested). Nothing is faked. |
 
-Model selection (`MODEL_REASONING`, `MODEL_FAST` in `.env`) changes cost per token; defaults use `gemini-2.5-flash` for teaching and `gemini-2.5-flash-lite` for cheap tasks.
+Model selection (`MODEL_REASONING` in `.env`) changes cost per token; the default is `gemini-2.5-flash` for teaching. Voice recognition/synthesis happens in the browser (Web Speech API) at no cloud cost to this project; optional Piper TTS runs locally. There is no server-side transcription or classification call, so no fast-model tier is configured.
 
 ## Database & auth (optional — needed for accounts and persistence)
 
@@ -51,23 +51,27 @@ Migrations: `supabase/migrations/0001…0004` (schema, exam, academic, RLS + pri
 | next, react, react-dom | MIT | app framework |
 | tailwindcss, @tailwindcss/postcss | MIT | styling |
 | zustand | MIT | state |
-| framer-motion | MIT | motion (reserved for entrance/transition use) |
-| three, @react-three/fiber, @react-three/drei | MIT | 3D stage |
-| @pixiv/three-vrm | MIT | VRM avatar loading (future model swap) |
+| three, @react-three/fiber | MIT | 3D stage (procedural teacher rig) |
 | @excalidraw/excalidraw | MIT | student scratch pad |
 | katex | MIT | equation rendering |
 | zod | MIT | protocol/command validation |
 | @supabase/ssr, @supabase/supabase-js | Apache-2.0 | auth/db client |
 
+Whiteboard and avatar motion (equations, graphs, diagrams, expressions) is
+implemented with CSS transitions and three.js primitives — no animation library
+is bundled. A VRM avatar loader (e.g. `@pixiv/three-vrm`, MIT) is an optional
+future swap and is **not installed**; add it with its license note if adopted.
+
 ## Backend dependencies
 
 | Package | License | Use |
 | --- | --- | --- |
-| fastapi, pydantic | MIT | HTTP/WS API |
+| fastapi, pydantic, pydantic-settings | MIT | HTTP/WS API and configuration |
 | uvicorn | BSD-3-Clause | ASGI server |
-| httpx | BSD-3-Clause | Gemini REST calls |
-| pypdf (via pdf extraction) | BSD-3-Clause | question-paper text extraction |
-| PyJWT | MIT | Supabase JWT verification |
+| httpx | BSD-3-Clause | Gemini REST calls and Supabase REST (persistence/auth admin) |
+| pyjwt, cryptography | MIT / Apache-2.0 OR BSD-3-Clause | Supabase JWT verification (HS256 / ES256 JWKS) |
+| python-multipart | Apache-2.0 | PDF upload forms (exam papers, syllabi) |
+| pypdf | BSD-3-Clause | question-paper and syllabus PDF text extraction |
 | pytest, ruff | MIT / MIT | tests, linting |
 
 ## What the platform will never do
